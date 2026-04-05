@@ -10,7 +10,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that e
 ## Setup
 
 ```bash
-cd mcp-server
+cd mcp/server
 bun install
 bun run dev
 ```
@@ -62,7 +62,7 @@ Generated metadata under `src/data/` is intentionally ignored from Git. The comm
 ## Project Structure
 
 ```
-mcp-server/
+mcp/server/
   .prettierrc                       # Prettier formatting configuration
   src/
     index.ts                        # Server entry point; wires tools / resources / prompts
@@ -140,7 +140,7 @@ Add to `.vscode/mcp.json`
     "enchanted-web-components": {
       "type": "stdio",
       "command": "bun",
-      "args": ["run", "${workspaceFolder}/mcp-server/dist/index.js"]
+      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp/server/dist/index.js"]
     }
   }
 }
@@ -155,7 +155,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
   "mcpServers": {
     "enchanted-web-components": {
       "command": "bun",
-      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp-server/dist/index.js"]
+      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp/server/dist/index.js"]
     }
   }
 }
@@ -170,7 +170,7 @@ Add to `.cursor/mcp.json` in the project root:
   "mcpServers": {
     "enchanted-web-components": {
       "command": "bun",
-      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp-server/dist/index.js"]
+      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp/server/dist/index.js"]
     }
   }
 }
@@ -185,7 +185,7 @@ Add to `.windsurf/mcp.json` in the project root:
   "mcpServers": {
     "enchanted-web-components": {
       "command": "bun",
-      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp-server/dist/index.js"]
+      "args": ["run", "/absolute/path/to/enchanted-web-components/mcp/server/dist/index.js"]
     }
   }
 }
@@ -196,7 +196,7 @@ Add to `.windsurf/mcp.json` in the project root:
 Any MCP-compatible tool that supports stdio transport can connect using:
 
 ```bash
-bun run /absolute/path/to/enchanted-web-components/mcp-server/dist/index.js
+bun run /absolute/path/to/enchanted-web-components/mcp/server/dist/index.js
 ```
 
 ## Icon Metadata
@@ -211,9 +211,9 @@ The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 d
 
 ## Troubleshooting
 
-**Server won't start**: Ensure `bun install` has been run in the `mcp-server/` directory. `bun run dev` regenerates metadata automatically before launching.
+**Server won't start**: Ensure `bun install` has been run in the `mcp/server/` directory. `bun run dev` regenerates metadata automatically before launching.
 
-**Metadata file not found**: Run `bun run generate-metadata` from the `mcp-server/` directory, or use `bun run dev`, `bun run build`, or `bun run test` which regenerate metadata automatically.
+**Metadata file not found**: Run `bun run generate-metadata` from the `mcp/server/` directory, or use `bun run dev`, `bun run build`, or `bun run test` which regenerate metadata automatically.
 
 **Need a fresh state**: Run `bun run clean` to remove generated metadata and build artifacts, then rerun `bun run build` or `bun run test`.
 
@@ -225,7 +225,7 @@ The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 d
 
 This MCP server pattern can be adapted for other web component libraries:
 
-1. Fork the `mcp-server/` directory
+1. Fork the `mcp/server/` directory
 2. Modify `scripts/generate-metadata.ts` to match your component source patterns (decorators, file structure, story format)
 3. Update `SERVER_NAME` and related constants in `src/constants.ts`
 4. Run the generation script against your source tree

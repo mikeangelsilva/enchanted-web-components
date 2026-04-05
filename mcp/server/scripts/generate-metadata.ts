@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 
-const ROOT = join(import.meta.dir, '../..');
+const ROOT = join(import.meta.dir, '../../..');
 const STORIES_DIR = join(ROOT, 'src/stories');
 const COMPONENTS_DIR = join(ROOT, 'src/components/atomic-component');
 const TYPES_DIR = join(ROOT, 'src/types');
