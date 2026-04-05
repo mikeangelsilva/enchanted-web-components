@@ -1,7 +1,25 @@
+/**
+ * Fuzzy component lookup engine.
+ *
+ * Builds two Fuse.js indices – one strict (name-based) and one broad
+ * (multi-field) – to support both targeted lookups and free-text search
+ * with typo tolerance.
+ */
+
 import Fuse from 'fuse.js';
 import type { IFuseOptions } from 'fuse.js';
-import type { ComponentMeta } from '../index.js';
+import type { ComponentMeta, FuzzyComponentLookup } from '../types';
+import {
+  COMPONENT_PREFIX,
+  DEFAULT_MAX_SUGGESTIONS,
+  FUSE_NAME_THRESHOLD,
+  FUSE_SEARCH_THRESHOLD,
+  FUSE_FIND_SCORE_CUTOFF,
+} from '../constants';
 
+// ─── Internal Types ──────────────────────────────────────────────────────────
+
+/** Indexed record used by the name-based Fuse instance. */
 interface ComponentNameRecord {
   index: number;
   name: string;
@@ -9,10 +27,22 @@ interface ComponentNameRecord {
   normalizedName: string;
 }
 
+/** Indexed record used by the broad multi-field Fuse instance. */
+interface ComponentSearchRecord {
+  index: number;
+  name: string;
+  tagName: string;
+  category: string;
+  description: string;
+  searchableText: string;
+}
+
+// ─── Fuse Options ────────────────────────────────────────────────────────────
+
 const COMPONENT_NAME_OPTIONS: IFuseOptions<ComponentNameRecord> = {
   ignoreLocation: true,
   includeScore: true,
-  threshold: 0.4,
+  threshold: FUSE_NAME_THRESHOLD,
   keys: [
     { name: 'name', weight: 0.5 },
     { name: 'tagName', weight: 0.3 },
@@ -20,15 +50,38 @@ const COMPONENT_NAME_OPTIONS: IFuseOptions<ComponentNameRecord> = {
   ],
 };
 
+const COMPONENT_SEARCH_OPTIONS: IFuseOptions<ComponentSearchRecord> = {
+  ignoreLocation: true,
+  includeScore: true,
+  threshold: FUSE_SEARCH_THRESHOLD,
+  keys: [
+    { name: 'name', weight: 0.35 },
+    { name: 'tagName', weight: 0.15 },
+    { name: 'category', weight: 0.1 },
+    { name: 'description', weight: 0.2 },
+    { name: 'searchableText', weight: 0.2 },
+  ],
+};
+
+// ─── String Helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Normalise a component name for fuzzy comparison.
+ *
+ * @param value - Raw component name.
+ * @returns Lower-cased, hyphen-to-space converted, trimmed string.
+ */
 function normalize(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/-/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return value.toLowerCase().replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Levenshtein edit distance between two strings. */
+/**
+ * Compute the Levenshtein edit distance between two strings.
+ *
+ * @param a - First string.
+ * @param b - Second string.
+ * @returns Minimum number of single-character edits to transform `a` into `b`.
+ */
 function editDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -37,30 +90,34 @@ function editDistance(a: string, b: string): number {
   for (let j = 0; j <= n; j++) dp[0][j] = j;
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1]
-        ? dp[i - 1][j - 1]
-        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      dp[i][j] =
+        a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
     }
   }
   return dp[m][n];
 }
 
 /**
- * Validates that a query is meaningfully related to a matched component name.
- * Returns true if:
- * - The query is a substring of the component name, OR
- * - Any query token has a low edit distance to any component name token
- *   (allowing ~1 typo per 3 chars).
+ * Validate that a query is meaningfully related to a matched component name.
+ *
+ * Returns `true` when:
+ * - The query is a substring of the component name, **or**
+ * - Any query token has a low edit distance to a component name token
+ *   (allowing roughly 1 typo per 3 characters).
+ *
+ * @param query         - User-supplied search text.
+ * @param componentName - Candidate component name from the catalog.
  */
 function isRelevantMatch(query: string, componentName: string): boolean {
-  const q = query.toLowerCase().replace(/^enchanted-/, '');
+  const prefixRe = new RegExp(`^${COMPONENT_PREFIX}`);
+  const q = query.toLowerCase().replace(prefixRe, '');
   const target = componentName.toLowerCase();
 
-  // Substring check: "grid" in "enchanted-data-grid"
   if (target.includes(q)) return true;
 
-  // Token-level edit distance check: "buton" vs "button", "enchated-button" splits to check "button"
-  const targetTokens = target.replace(/^enchanted-/, '').split('-');
+  const targetTokens = target.replace(prefixRe, '').split('-');
   const queryTokens = q.split('-').filter((t) => t.length > 0);
 
   for (const qt of queryTokens) {
@@ -73,30 +130,14 @@ function isRelevantMatch(query: string, componentName: string): boolean {
   return false;
 }
 
-// ─── Broad Search Index ──────────────────────────────────────────────────────
+// ─── Index Builders ──────────────────────────────────────────────────────────
 
-interface ComponentSearchRecord {
-  index: number;
-  name: string;
-  tagName: string;
-  category: string;
-  description: string;
-  searchableText: string;
-}
-
-const COMPONENT_SEARCH_OPTIONS: IFuseOptions<ComponentSearchRecord> = {
-  ignoreLocation: true,
-  includeScore: true,
-  threshold: 0.35,
-  keys: [
-    { name: 'name', weight: 0.35 },
-    { name: 'tagName', weight: 0.15 },
-    { name: 'category', weight: 0.1 },
-    { name: 'description', weight: 0.2 },
-    { name: 'searchableText', weight: 0.2 },
-  ],
-};
-
+/**
+ * Build broad search records from the component list.
+ *
+ * @param components - Full array of component metadata.
+ * @returns Array of searchable records including concatenated property/event text.
+ */
 function buildSearchRecords(components: ComponentMeta[]): ComponentSearchRecord[] {
   return components.map((c, i) => ({
     index: i,
@@ -112,16 +153,15 @@ function buildSearchRecords(components: ComponentMeta[]): ComponentSearchRecord[
   }));
 }
 
-// ─── Public Interface ────────────────────────────────────────────────────────
+// ─── Public Factory ──────────────────────────────────────────────────────────
 
-export interface FuzzyComponentLookup {
-  find(name: string): ComponentMeta | undefined;
-  suggest(name: string, max?: number): string[];
-  search(query: string, category?: string): ComponentMeta[];
-}
-
+/**
+ * Create a fuzzy component lookup instance backed by Fuse.js.
+ *
+ * @param components - Full array of component metadata to index.
+ * @returns Object implementing {@link FuzzyComponentLookup}.
+ */
 export function createFuzzyComponentLookup(components: ComponentMeta[]): FuzzyComponentLookup {
-  // Name-based lookup index (strict, typo-tolerant)
   const records: ComponentNameRecord[] = components.map((c, i) => ({
     index: i,
     name: c.name,
@@ -130,12 +170,15 @@ export function createFuzzyComponentLookup(components: ComponentMeta[]): FuzzyCo
   }));
   const nameFuse = new Fuse(records, COMPONENT_NAME_OPTIONS);
 
-  // Broad search index (looser, multi-field)
   const searchRecords = buildSearchRecords(components);
   const searchFuse = new Fuse(searchRecords, COMPONENT_SEARCH_OPTIONS);
 
+  /**
+   * Run Fuse name search with both raw and `enchanted-` prefixed variants,
+   * returning the best score per component index.
+   */
   function bestFuseResults(name: string): Array<{ index: number; score: number }> {
-    const prefixed = name.startsWith('enchanted-') ? name : `enchanted-${name}`;
+    const prefixed = name.startsWith(COMPONENT_PREFIX) ? name : `${COMPONENT_PREFIX}${name}`;
     const queryVariants = Array.from(new Set([name, prefixed]));
     const bestScores = new Map<number, number>();
     for (const variant of queryVariants) {
@@ -149,18 +192,15 @@ export function createFuzzyComponentLookup(components: ComponentMeta[]): FuzzyCo
       .sort((a, b) => a.score - b.score);
   }
 
+  /** @see FuzzyComponentLookup.find */
   function find(name: string): ComponentMeta | undefined {
-    const prefixed = name.startsWith('enchanted-') ? name : `enchanted-${name}`;
+    const prefixed = name.startsWith(COMPONENT_PREFIX) ? name : `${COMPONENT_PREFIX}${name}`;
 
-    // Try exact match first
-    const exact = components.find(
-      (c) => c.name === prefixed || c.tagName === prefixed,
-    );
+    const exact = components.find((c) => c.name === prefixed || c.tagName === prefixed);
     if (exact) return exact;
 
-    // Fuzzy fallback — search with both raw name and enchanted- prefixed form
     const results = bestFuseResults(name);
-    if (results.length > 0 && results[0].score < 0.2) {
+    if (results.length > 0 && results[0].score < FUSE_FIND_SCORE_CUTOFF) {
       const candidate = components[results[0].index];
       if (isRelevantMatch(name, candidate.name)) {
         return candidate;
@@ -170,12 +210,14 @@ export function createFuzzyComponentLookup(components: ComponentMeta[]): FuzzyCo
     return undefined;
   }
 
-  function suggest(name: string, max = 5): string[] {
+  /** @see FuzzyComponentLookup.suggest */
+  function suggest(name: string, max = DEFAULT_MAX_SUGGESTIONS): string[] {
     return bestFuseResults(name)
       .slice(0, max)
       .map((r) => components[r.index].name);
   }
 
+  /** @see FuzzyComponentLookup.search */
   function search(query: string, category?: string): ComponentMeta[] {
     const fuseResults = searchFuse.search(query);
     let results = fuseResults.map((r) => components[r.item.index]);

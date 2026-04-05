@@ -1,8 +1,19 @@
+/**
+ * Fuzzy icon lookup engine.
+ *
+ * Builds a Fuse.js index over icon names with normalised and compact
+ * variants, then applies a multi-factor ranking to produce the most
+ * relevant results first.
+ */
+
 import Fuse from 'fuse.js';
 import type { IFuseOptions } from 'fuse.js';
+import type { FuzzyIconLookup } from '../types';
+import { FUSE_ICON_THRESHOLD } from '../constants';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// ─── Internal Types ──────────────────────────────────────────────────────────
 
+/** Indexed icon record with pre-computed name variants. */
 interface IconSearchRecord {
   name: string;
   normalizedName: string;
@@ -10,6 +21,7 @@ interface IconSearchRecord {
   tokens: string[];
 }
 
+/** Intermediate scoring data used while ranking search results. */
 interface RankedIconMatch {
   score: number;
   tokenMatches: number;
@@ -22,7 +34,7 @@ interface RankedIconMatch {
 const ICON_SEARCH_OPTIONS: IFuseOptions<IconSearchRecord> = {
   ignoreLocation: true,
   includeScore: true,
-  threshold: 0.3,
+  threshold: FUSE_ICON_THRESHOLD,
   keys: [
     { name: 'name', weight: 0.7 },
     { name: 'normalizedName', weight: 0.2 },
@@ -32,19 +44,33 @@ const ICON_SEARCH_OPTIONS: IFuseOptions<IconSearchRecord> = {
 
 // ─── Normalization Helpers ───────────────────────────────────────────────────
 
+/**
+ * Normalise an icon name by replacing hyphens / double-hyphens with
+ * spaces and lowering the case.
+ *
+ * @param value - Raw icon name, e.g. `"chevron--down"`.
+ * @returns Normalised string, e.g. `"chevron down"`.
+ */
 function normalizeIconName(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/--/g, ' ')
-    .replace(/-/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return value.toLowerCase().replace(/--/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Produce a compact (space-free) version of the icon name.
+ *
+ * @param value - Raw icon name.
+ * @returns Compact lowercase string with no separators.
+ */
 function compactIconName(value: string): string {
   return normalizeIconName(value).replace(/ /g, '');
 }
 
+/**
+ * Build searchable records from a flat list of icon names.
+ *
+ * @param icons - Array of raw icon names.
+ * @returns Array of {@link IconSearchRecord} instances.
+ */
 function createIconSearchRecords(icons: string[]): IconSearchRecord[] {
   return icons.map((name) => ({
     name,
@@ -54,14 +80,25 @@ function createIconSearchRecords(icons: string[]): IconSearchRecord[] {
   }));
 }
 
+/**
+ * Split and normalise a query into individual search tokens.
+ *
+ * @param query - Raw user query.
+ * @returns Non-empty normalised tokens.
+ */
 function getQueryTokens(query: string): string[] {
-  return normalizeIconName(query)
-    .split(' ')
-    .filter(Boolean);
+  return normalizeIconName(query).split(' ').filter(Boolean);
 }
 
 // ─── Scoring Helpers ─────────────────────────────────────────────────────────
 
+/**
+ * Compute the Levenshtein edit distance between two strings.
+ *
+ * @param left  - First string.
+ * @param right - Second string.
+ * @returns Minimum number of single-character edits.
+ */
 function getLevenshteinDistance(left: string, right: string): number {
   if (left === right) {
     return 0;
@@ -89,6 +126,15 @@ function getLevenshteinDistance(left: string, right: string): number {
   return previousRow[right.length];
 }
 
+/**
+ * Determine whether a record token is similar enough to a query token.
+ *
+ * Uses substring containment first, then falls back to Levenshtein
+ * distance with a length-dependent tolerance.
+ *
+ * @param recordToken - Token from the icon record.
+ * @param queryToken  - Token from the user query.
+ */
 function isSimilarTokenMatch(recordToken: string, queryToken: string): boolean {
   if (recordToken.includes(queryToken) || queryToken.includes(recordToken)) {
     return true;
@@ -100,10 +146,27 @@ function isSimilarTokenMatch(recordToken: string, queryToken: string): boolean {
   return getLevenshteinDistance(recordToken, queryToken) <= allowedDistance;
 }
 
+/**
+ * Count how many query tokens have a similar match in the record tokens.
+ *
+ * @param record      - Icon search record.
+ * @param queryTokens - Normalised tokens from the user query.
+ */
 function countTokenMatches(record: IconSearchRecord, queryTokens: string[]): number {
-  return queryTokens.filter((token) => record.tokens.some((recordToken) => isSimilarTokenMatch(recordToken, token))).length;
+  return queryTokens.filter((token) =>
+    record.tokens.some((recordToken) => isSimilarTokenMatch(recordToken, token)),
+  ).length;
 }
 
+/**
+ * Adjust a Fuse score with bonuses for exact, normalised, compact, and
+ * prefix matches.
+ *
+ * @param record - Icon search record.
+ * @param query  - Raw user query.
+ * @param score  - Initial Fuse score (0–1).
+ * @returns Adjusted score, clamped to `[0, score]`.
+ */
 function scoreIconMatch(record: IconSearchRecord, query: string, score: number): number {
   const lowerQuery = query.toLowerCase();
   const normalizedQuery = normalizeIconName(query);
@@ -130,15 +193,26 @@ function scoreIconMatch(record: IconSearchRecord, query: string, score: number):
 
 // ─── Ranking ─────────────────────────────────────────────────────────────────
 
+/**
+ * Search the Fuse index with multiple query variants and rank the merged
+ * results by token matches, prefix priority, score, name length, and
+ * alphabetical order.
+ *
+ * @param fuse  - Pre-built Fuse.js instance.
+ * @param query - Raw user query.
+ * @returns Flat array of icon names, best match first.
+ */
 function rankIconMatches(fuse: Fuse<IconSearchRecord>, query: string): string[] {
   const trimmedQuery = query.trim();
   const queryTokens = getQueryTokens(trimmedQuery);
-  const queryVariants = Array.from(new Set([
-    trimmedQuery,
-    normalizeIconName(trimmedQuery),
-    compactIconName(trimmedQuery),
-    ...queryTokens,
-  ]));
+  const queryVariants = Array.from(
+    new Set([
+      trimmedQuery,
+      normalizeIconName(trimmedQuery),
+      compactIconName(trimmedQuery),
+      ...queryTokens,
+    ]),
+  );
 
   const rankedResults = new Map<string, RankedIconMatch>();
 
@@ -148,7 +222,9 @@ function rankIconMatches(fuse: Fuse<IconSearchRecord>, query: string): string[] 
       const nextMatch: RankedIconMatch = {
         score: nextScore,
         tokenMatches: countTokenMatches(result.item, queryTokens),
-        startsWithQueryToken: queryTokens.some((token) => result.item.normalizedName.startsWith(token)),
+        startsWithQueryToken: queryTokens.some((token) =>
+          result.item.normalizedName.startsWith(token),
+        ),
         nameLength: result.item.normalizedName.length,
       };
       const bestMatch = rankedResults.get(result.item.name);
@@ -164,21 +240,25 @@ function rankIconMatches(fuse: Fuse<IconSearchRecord>, query: string): string[] 
       const [nameA, matchA] = entryA;
       const [nameB, matchB] = entryB;
 
-      return matchB.tokenMatches - matchA.tokenMatches
-        || Number(matchB.startsWithQueryToken) - Number(matchA.startsWithQueryToken)
-        || matchA.score - matchB.score
-        || matchA.nameLength - matchB.nameLength
-        || nameA.localeCompare(nameB);
+      return (
+        matchB.tokenMatches - matchA.tokenMatches ||
+        Number(matchB.startsWithQueryToken) - Number(matchA.startsWithQueryToken) ||
+        matchA.score - matchB.score ||
+        matchA.nameLength - matchB.nameLength ||
+        nameA.localeCompare(nameB)
+      );
     })
     .map(([name]) => name);
 }
 
-// ─── Public Interface ────────────────────────────────────────────────────────
+// ─── Public Factory ──────────────────────────────────────────────────────────
 
-export interface FuzzyIconLookup {
-  search(query: string): string[];
-}
-
+/**
+ * Create a fuzzy icon lookup instance backed by Fuse.js.
+ *
+ * @param icons - Flat array of icon names to index.
+ * @returns Object implementing {@link FuzzyIconLookup}.
+ */
 export function createFuzzyIconLookup(icons: string[]): FuzzyIconLookup {
   const records = createIconSearchRecords(icons);
   const fuse = new Fuse(records, ICON_SEARCH_OPTIONS);

@@ -26,7 +26,7 @@ bun run dev
 # Build the Bun-targeted distribution
 bun run build
 
-# Build the Node-targeted distribution to dist-node/
+# Build the NodeJS-targeted distribution to dist-node/
 bun run build:node
 
 # Run all smoke tests
@@ -35,6 +35,18 @@ bun run test
 # Run one smoke test file
 bun run test:fuzzy-component-lookup
 bun run test:fuzzy-icon-lookup
+
+# Format all source files with Prettier
+bun run format
+
+# Check formatting without writing (useful in CI)
+bun run format:check
+
+# Lint all source files
+bun run lint
+
+# Auto-fix lint issues
+bun run lint-fix
 
 # Regenerate metadata only
 bun run generate-metadata
@@ -51,11 +63,14 @@ Generated metadata under `src/data/` is intentionally ignored from Git. The comm
 
 ```
 mcp-server/
+  .prettierrc                       # Prettier formatting configuration
   src/
-    index.ts                        # Server entry point, type exports
-    utils/
-      fuzzy-component-lookup.ts     # Shared component name resolution (find/suggest/search)
-      fuzzy-icon-lookup.ts          # Shared icon search with ranked fuzzy matching
+    index.ts                        # Server entry point; wires tools / resources / prompts
+    constants.ts                    # Shared constants (prefixes, URIs, Fuse thresholds)
+    types/
+      index.ts                      # All shared TypeScript interfaces (re-exported from index.ts)
+    prompts/
+      use-component.ts              # use_component MCP prompt
     tools/
       list-components.ts            # list_components tool
       get-component.ts              # get_component tool
@@ -65,11 +80,15 @@ mcp-server/
       search-icons.ts               # search_icons tool
     resources/
       component-metadata.ts         # MCP resources (enchanted://components, enchanted://component/{name})
+    utils/
+      fuzzy-component-lookup.ts     # Component name resolution (find / suggest / search)
+      fuzzy-icon-lookup.ts          # Icon search with ranked fuzzy matching
+      metadata-loader.ts            # Loads components-metadata.json and icon-catalog.json
     data/
       components-metadata.json      # Generated component metadata (gitignored)
       icon-catalog.json             # Generated icon catalog (gitignored)
   tests/
-    fuzzy-component-lookup.test.ts  # Smoke tests for fuzzy matching
+    fuzzy-component-lookup.test.ts  # Smoke tests for component fuzzy matching
     fuzzy-icon-lookup.test.ts       # Smoke tests for icon fuzzy matching
   scripts/
     generate-metadata.ts            # Metadata generation script
@@ -208,5 +227,5 @@ This MCP server pattern can be adapted for other web component libraries:
 
 1. Fork the `mcp-server/` directory
 2. Modify `scripts/generate-metadata.ts` to match your component source patterns (decorators, file structure, story format)
-3. Update the server name and version in `src/index.ts`
+3. Update `SERVER_NAME` and related constants in `src/constants.ts`
 4. Run the generation script against your source tree

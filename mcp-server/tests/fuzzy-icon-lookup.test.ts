@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
-import { createFuzzyIconLookup } from '../src/utils/fuzzy-icon-lookup.js';
-import type { IconCatalogOutput } from '../src/index.js';
+import { createFuzzyIconLookup } from '../src/utils/fuzzy-icon-lookup';
+import type { IconCatalogOutput } from '../src/types';
 
 const iconCatalog: IconCatalogOutput = JSON.parse(
   await readFile('./src/data/icon-catalog.json', 'utf8'),
@@ -47,9 +47,7 @@ const TOKEN_CASES: Array<{ query: string; expected: string }> = [
   { query: 'add filled', expected: 'add--filled' },
 ];
 
-const UNRELATED_CASES = [
-  'foobar', 'xyz123', 'qwerty', 'banana', 'test123',
-];
+const UNRELATED_CASES = ['foobar', 'xyz123', 'qwerty', 'banana', 'test123'];
 
 function topMatch(lookup: ReturnType<typeof createFuzzyIconLookup>, query: string): string | null {
   return lookup.search(query)[0] ?? null;

@@ -17,7 +17,10 @@ const ROOT = join(import.meta.dir, '../..');
 const STORIES_DIR = join(ROOT, 'src/stories');
 const COMPONENTS_DIR = join(ROOT, 'src/components/atomic-component');
 const TYPES_DIR = join(ROOT, 'src/types');
-const ICONS_PKG_DIR = join(ROOT, 'node_modules/@hcl-software/enchanted-icons-web-component/dist/carbon/es');
+const ICONS_CARBON_PKG_DIR = join(
+  ROOT,
+  'node_modules/@hcl-software/enchanted-icons-web-component/dist/carbon/es',
+);
 const OUTPUT_DIR = join(import.meta.dir, '../src/data');
 const OUTPUT_FILE = join(OUTPUT_DIR, 'components-metadata.json');
 const ICON_CATALOG_FILE = join(OUTPUT_DIR, 'icon-catalog.json');
@@ -81,11 +84,13 @@ interface IconCatalogOutput {
 async function collectSourceFiles(): Promise<string[]> {
   const files: string[] = [];
 
-  const storyFiles = (await readdir(STORIES_DIR)).filter(f => f.endsWith('.stories.ts'));
-  files.push(...storyFiles.map(f => join(STORIES_DIR, f)));
+  const storyFiles = (await readdir(STORIES_DIR)).filter((f) => f.endsWith('.stories.ts'));
+  files.push(...storyFiles.map((f) => join(STORIES_DIR, f)));
 
-  const componentFiles = (await readdir(COMPONENTS_DIR)).filter(f => f.startsWith('enchanted-') && f.endsWith('.ts'));
-  files.push(...componentFiles.map(f => join(COMPONENTS_DIR, f)));
+  const componentFiles = (await readdir(COMPONENTS_DIR)).filter(
+    (f) => f.startsWith('enchanted-') && f.endsWith('.ts'),
+  );
+  files.push(...componentFiles.map((f) => join(COMPONENTS_DIR, f)));
 
   const cssEnumsPath = join(TYPES_DIR, 'cssClassEnums.ts');
   if (existsSync(cssEnumsPath)) files.push(cssEnumsPath);
@@ -171,7 +176,9 @@ function extractStoryMeta(content: string, _fileName: string) {
   // Extract argTypes
   const properties: PropertyMeta[] = [];
   // Match each argType block — find the argTypes object
-  const argTypesMatch = content.match(/argTypes:\s*\{([\s\S]*?)\n\s*\},?\s*\n\s*(?:args|parameters|render)/);
+  const argTypesMatch = content.match(
+    /argTypes:\s*\{([\s\S]*?)\n\s*\},?\s*\n\s*(?:args|parameters|render)/,
+  );
   if (argTypesMatch) {
     const argTypesBlock = argTypesMatch[1];
     // Use brace-counting to extract top-level property blocks
@@ -179,7 +186,9 @@ function extractStoryMeta(content: string, _fileName: string) {
 
     for (const [propName, propBlock] of topLevelProps) {
       const controlMatch = propBlock.match(/control:\s*\{\s*type:\s*['"]([^'"]+)['"]/);
-      const descriptionMatch = propBlock.match(/description:\s*['"`]([^'"`]*(?:['"`][^'"`]*)*?)['"`]\s*,/);
+      const descriptionMatch = propBlock.match(
+        /description:\s*['"`]([^'"`]*(?:['"`][^'"`]*)*?)['"`]\s*,/,
+      );
       const categoryMatch = propBlock.match(/category:\s*['"]([^'"]+)['"]/);
       const typeMatch = propBlock.match(/type:\s*\{\s*summary:\s*['"]([^'"]+)['"]/);
       const defaultMatch = propBlock.match(/defaultValue:\s*\{\s*summary:\s*['"]([^'"]*)['"]/);
@@ -197,7 +206,7 @@ function extractStoryMeta(content: string, _fileName: string) {
       if (optionsMatch) {
         prop.options = optionsMatch[1]
           .split(',')
-          .map(o => o.trim().replace(/['"]/g, ''))
+          .map((o) => o.trim().replace(/['"]/g, ''))
           .filter(Boolean);
       }
 
@@ -212,7 +221,7 @@ function extractStoryMeta(content: string, _fileName: string) {
     const argDefaults = /(\w+):\s*([^,\n]+)/g;
     let argMatch;
     while ((argMatch = argDefaults.exec(argsBlock)) !== null) {
-      const prop = properties.find(p => p.name === argMatch[1]);
+      const prop = properties.find((p) => p.name === argMatch[1]);
       if (prop && !prop.default) {
         // Resolve generateIconTagName BEFORE stripping quotes so the pattern still matches.
         // Template form: html`<${generateIconTagName('icon-x')}></...>` → html`<icon-x></icon-x>`
@@ -229,13 +238,18 @@ function extractStoryMeta(content: string, _fileName: string) {
   const usageExamples: Record<string, string> = {};
 
   // Default story render
-  const defaultRenderMatch = content.match(/render:\s*\(args\)\s*=>\s*\{?\s*\n?\s*return\s+html`([\s\S]*?)`;?\s*\n?\s*\}?/);
+  const defaultRenderMatch = content.match(
+    /render:\s*\(args\)\s*=>\s*\{?\s*\n?\s*return\s+html`([\s\S]*?)`;?\s*\n?\s*\}?/,
+  );
   if (defaultRenderMatch) {
     usageExamples.basic = cleanTemplate(defaultRenderMatch[1]);
   }
 
   // AllStates story render
-  const allStatesMatch = content.match(/AllStates[\s\S]*?render:\s*\(\)\s*=>\s*\{?\s*\n?\s*return\s+html`([\s\S]*?)`;?\s*\n?\s*\}?/);
+  // Use [^`]* between => and return to allow variable declarations before the return statement
+  const allStatesMatch = content.match(
+    /AllStates[\s\S]*?render:\s*\(\)\s*=>[^`]*return\s+html`([\s\S]*?)`;/,
+  );
   if (allStatesMatch) {
     usageExamples.allStates = cleanTemplate(allStatesMatch[1]);
   }
@@ -255,7 +269,9 @@ function cleanTemplate(template: string): string {
   // Replace Lit bindings with HTML attributes for readability
   result = result.replace(/\.\s*(\w+)=\$\{args\.(\w+)\}/g, '$1="..."');
   result = result.replace(/\?\s*(\w+)=\$\{args\.(\w+)\}/g, '$1');
-  result = result.replace(/\?\s*(\w+)=\$\{(true|false)\}/g, (_m, attr, val) => val === 'true' ? attr : '');
+  result = result.replace(/\?\s*(\w+)=\$\{(true|false)\}/g, (_m, attr, val) =>
+    val === 'true' ? attr : '',
+  );
   result = result.replace(/\.\s*(\w+)=\$\{([^}]+)\}/g, '$1="..."');
   result = result.replace(/@(\w+)=\$\{[^}]+\}/g, '');
   return result.trim();
@@ -296,7 +312,7 @@ function extractComponentMeta(content: string, _fileName: string) {
   const singleLinePropRegex = /@property\(\s*\{([^}]*)\}\s*\)\s+(\w+)(?:\s*[:=]\s*([^;\n]+))?/g;
   while ((match = singleLinePropRegex.exec(content)) !== null) {
     const name = match[2];
-    if (properties.some(p => p.name === name)) continue; // already found
+    if (properties.some((p) => p.name === name)) continue; // already found
     const opts = match[1];
     const defaultVal = match[3]?.trim() ?? '';
     const typeMatch = opts.match(/type:\s*(\w+)/);
@@ -313,7 +329,7 @@ function extractComponentMeta(content: string, _fileName: string) {
   const noOptsPropRegex = /@property\(\)\s*\n?\s*(\w+)(?:\s*[:=]\s*([^;\n]+))?/g;
   while ((match = noOptsPropRegex.exec(content)) !== null) {
     const name = match[1];
-    if (properties.some(p => p.name === name)) continue;
+    if (properties.some((p) => p.name === name)) continue;
     properties.push({
       name,
       type: 'String',
@@ -324,10 +340,11 @@ function extractComponentMeta(content: string, _fileName: string) {
 
   // Extract events (CustomEvent dispatches)
   const events: EventMeta[] = [];
-  const eventRegex = /new\s+CustomEvent\s*\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\})?\s*\)/g;
+  const eventRegex =
+    /new\s+CustomEvent\s*\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\})?\s*\)/g;
   while ((match = eventRegex.exec(content)) !== null) {
     const name = match[1];
-    if (events.some(e => e.name === name)) continue;
+    if (events.some((e) => e.name === name)) continue;
     const detailMatch = match[2]?.match(/detail:\s*\{([^}]+)\}/);
     events.push({
       name,
@@ -339,7 +356,7 @@ function extractComponentMeta(content: string, _fileName: string) {
   const plainEventRegex = /new\s+Event\s*\(\s*['"]([^'"]+)['"]/g;
   while ((match = plainEventRegex.exec(content)) !== null) {
     const name = match[1];
-    if (events.some(e => e.name === name)) continue;
+    if (events.some((e) => e.name === name)) continue;
     events.push({ name, detail: '' });
   }
 
@@ -366,13 +383,15 @@ function extractComponentMeta(content: string, _fileName: string) {
 
   // Extract icon imports
   const icons: string[] = [];
-  const iconImportRegex = /from\s+['"]@hcl-software\/enchanted-icons-web-component\/dist\/(?:carbon|apps)\/es\/([^'"]+)['"]/g;
+  const iconImportRegex =
+    /from\s+['"]@hcl-software\/enchanted-icons-web-component\/dist\/(?:carbon|apps)\/es\/([^'"]+)['"]/g;
   while ((match = iconImportRegex.exec(content)) !== null) {
     const iconName = match[1];
     if (!icons.includes(iconName)) icons.push(iconName);
   }
   // Also check side-effect imports
-  const iconSideEffectRegex = /import\s+['"]@hcl-software\/enchanted-icons-web-component\/dist\/(?:carbon|apps)\/es\/([^'"]+)['"]/g;
+  const iconSideEffectRegex =
+    /import\s+['"]@hcl-software\/enchanted-icons-web-component\/dist\/(?:carbon|apps)\/es\/([^'"]+)['"]/g;
   while ((match = iconSideEffectRegex.exec(content)) !== null) {
     const iconName = match[1];
     if (!icons.includes(iconName)) icons.push(iconName);
@@ -386,11 +405,11 @@ function extractComponentMeta(content: string, _fileName: string) {
 async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCatalogOutput> {
   // 1. Scan all icons from the package
   let allIcons: string[] = [];
-  if (existsSync(ICONS_PKG_DIR)) {
-    const entries = await readdir(ICONS_PKG_DIR, { withFileTypes: true });
+  if (existsSync(ICONS_CARBON_PKG_DIR)) {
+    const entries = await readdir(ICONS_CARBON_PKG_DIR, { withFileTypes: true });
     allIcons = entries
-      .filter(e => e.isDirectory())
-      .map(e => e.name)
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
       .sort();
   }
 
@@ -425,9 +444,11 @@ async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCata
     curatedIcons,
     componentIcons,
     usagePattern: {
-      importPattern: "import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>';",
+      importPattern:
+        "import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>';",
       renderPattern: '<icon-<icon-name>></icon-<icon-name>>',
-      svgIconPattern: '<enchanted-svg-icon .icon=${html`<icon-<icon-name>></icon-<icon-name>>`}></enchanted-svg-icon>',
+      svgIconPattern:
+        '<enchanted-svg-icon .icon=${html`<icon-<icon-name>></icon-<icon-name>>`}></enchanted-svg-icon>',
     },
   };
 }
@@ -475,9 +496,7 @@ async function main() {
   const tagNameMap = await buildTagNameMap();
 
   // 4. Process story files
-  const storyFiles = (await readdir(STORIES_DIR))
-    .filter(f => f.endsWith('.stories.ts'))
-    .sort();
+  const storyFiles = (await readdir(STORIES_DIR)).filter((f) => f.endsWith('.stories.ts')).sort();
 
   const storyData = new Map<string, ReturnType<typeof extractStoryMeta>>();
   for (const file of storyFiles) {
@@ -490,7 +509,7 @@ async function main() {
 
   // 5. Process component files
   const componentFiles = (await readdir(COMPONENTS_DIR))
-    .filter(f => f.startsWith('enchanted-') && f.endsWith('.ts') && !f.includes('base-element'))
+    .filter((f) => f.startsWith('enchanted-') && f.endsWith('.ts') && !f.includes('base-element'))
     .sort();
 
   const components: ComponentMeta[] = [];
@@ -513,7 +532,7 @@ async function main() {
     if (story?.properties.length) {
       // Story properties are the primary source (they have descriptions)
       for (const storyProp of story.properties) {
-        const sourceProp = source.properties.find(p => p.name === storyProp.name);
+        const sourceProp = source.properties.find((p) => p.name === storyProp.name);
         properties.push({
           ...storyProp,
           type: storyProp.type || sourceProp?.type || 'unknown',
@@ -523,7 +542,7 @@ async function main() {
       }
       // Add any source properties not in story
       for (const srcProp of source.properties) {
-        if (!properties.some(p => p.name === srcProp.name)) {
+        if (!properties.some((p) => p.name === srcProp.name)) {
           properties.push({
             name: srcProp.name,
             type: srcProp.type,
@@ -584,7 +603,9 @@ async function main() {
 
   console.log(`✓ Generated metadata for ${components.length} components`);
   console.log(`  → ${OUTPUT_FILE}`);
-  console.log(`✓ Generated icon catalog with ${iconCatalog.totalIcons} icons (${iconCatalog.curatedCount} curated)`);
+  console.log(
+    `✓ Generated icon catalog with ${iconCatalog.totalIcons} icons (${iconCatalog.curatedCount} curated)`,
+  );
   console.log(`  → ${ICON_CATALOG_FILE}`);
   console.log(`  → Checksum: ${checksum.slice(0, 12)}...`);
 }
