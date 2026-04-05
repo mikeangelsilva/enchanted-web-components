@@ -1,30 +1,27 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { MetadataOutput } from '../index.js';
+import type { IconCatalogOutput } from '../index.js';
+import { createFuzzyIconLookup } from '../utils/fuzzy-icon-lookup.js';
 
-export function registerGetIconUsage(server: McpServer, metadata: MetadataOutput) {
+export function registerGetIconUsage(server: McpServer, iconCatalog: IconCatalogOutput) {
+  const allIconsLookup = createFuzzyIconLookup(iconCatalog.allIcons);
+  const curatedIconsLookup = createFuzzyIconLookup(iconCatalog.curatedIcons);
+
   server.registerTool(
     'get_icon_usage',
     {
-      description: 'Get the Enchanted icon catalog and usage patterns. Optionally filter icons by name.',
+      description: 'Get the Enchanted icon catalog and usage patterns. Returns all available icons, curated icons, and per-component icon mappings. Optionally filter icons by name.',
       inputSchema: {
         query: z.string().optional().describe('Optional search query to filter icon names'),
       },
     },
     async ({ query }) => {
-      let icons = metadata.iconCatalog.curated ?? [];
+      let { allIcons, curatedIcons } = iconCatalog;
+      const trimmedQuery = query?.trim();
 
-      if (query) {
-        const q = query.toLowerCase();
-        icons = icons.filter((icon: string) => icon.toLowerCase().includes(q));
-      }
-
-      // Gather per-component icon mappings
-      const componentIcons: Record<string, string[]> = {};
-      for (const c of metadata.components) {
-        if (c.icons.length > 0) {
-          componentIcons[c.name] = c.icons;
-        }
+      if (trimmedQuery) {
+        allIcons = allIconsLookup.search(trimmedQuery);
+        curatedIcons = curatedIconsLookup.search(trimmedQuery);
       }
 
       return {
@@ -32,10 +29,13 @@ export function registerGetIconUsage(server: McpServer, metadata: MetadataOutput
           {
             type: 'text' as const,
             text: JSON.stringify({
-              usagePattern: metadata.iconUsagePattern,
-              curatedIcons: icons,
-              curatedCount: icons.length,
-              componentIconMappings: componentIcons,
+              usagePattern: iconCatalog.usagePattern,
+              totalIcons: iconCatalog.totalIcons,
+              allIcons,
+              allIconsCount: allIcons.length,
+              curatedIcons,
+              curatedCount: curatedIcons.length,
+              componentIconMappings: iconCatalog.componentIcons,
             }, null, 2),
           },
         ],

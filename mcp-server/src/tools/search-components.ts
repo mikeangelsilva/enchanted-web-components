@@ -1,36 +1,22 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MetadataOutput } from '../index.js';
+import { createFuzzyComponentLookup } from '../utils/fuzzy-component-lookup.js';
 
 export function registerSearchComponents(server: McpServer, metadata: MetadataOutput) {
+  const lookup = createFuzzyComponentLookup(metadata.components);
+
   server.registerTool(
     'search_components',
     {
-      description: 'Search Enchanted Web Components by name, description, property names, or category',
+      description: 'Search Enchanted Web Components by name, description, property names, or category. Uses fuzzy matching for typo tolerance.',
       inputSchema: {
         query: z.string().describe('Search query to match against component names, descriptions, and properties'),
         category: z.string().optional().describe('Optional category filter, e.g. "Input", "Display", "Data display"'),
       },
     },
     async ({ query, category }) => {
-      const q = query.toLowerCase();
-      let results = metadata.components.filter((c) => {
-        const searchable = [
-          c.name,
-          c.tagName,
-          c.category,
-          c.description,
-          ...c.properties.map((p) => `${p.name} ${p.description}`),
-          ...c.events.map((e) => e.name),
-          ...c.slots,
-        ].join(' ').toLowerCase();
-        return searchable.includes(q);
-      });
-
-      if (category) {
-        const cat = category.toLowerCase();
-        results = results.filter((c) => c.category.toLowerCase().includes(cat));
-      }
+      const results = lookup.search(query, category);
 
       return {
         content: [

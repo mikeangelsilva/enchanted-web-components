@@ -1,7 +1,9 @@
 import { ResourceTemplate, type McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MetadataOutput } from '../index.js';
+import { createFuzzyComponentLookup } from '../utils/fuzzy-component-lookup.js';
 
 export function registerResources(server: McpServer, metadata: MetadataOutput) {
+  const lookup = createFuzzyComponentLookup(metadata.components);
   // Full metadata resource
   server.registerResource(
     'components-metadata',
@@ -25,20 +27,22 @@ export function registerResources(server: McpServer, metadata: MetadataOutput) {
     componentTemplate,
     { description: 'Get metadata for a specific component by name', mimeType: 'application/json' },
     async (uri, { name }) => {
-      const normalized = typeof name === 'string'
-        ? (name.startsWith('enchanted-') ? name : `enchanted-${name}`)
-        : '';
-      const component = metadata.components.find(
-        (c) => c.name === normalized || c.tagName === normalized,
-      );
+      const nameStr = typeof name === 'string' ? name : '';
+      const component = lookup.find(nameStr);
+
+      console.error(`component', name: ${nameStr}, found: ${JSON.stringify(component)}`); // Debug log
 
       if (!component) {
+        const suggestions = lookup.suggest(nameStr);
+        const hint = suggestions.length > 0
+          ? ` Did you mean: ${suggestions.join(', ')}?`
+          : '';
         return {
           contents: [
             {
               uri: uri.href,
               mimeType: 'text/plain',
-              text: `Component "${name}" not found.`,
+              text: `Component "${name}" not found.${hint}`,
             },
           ],
         };

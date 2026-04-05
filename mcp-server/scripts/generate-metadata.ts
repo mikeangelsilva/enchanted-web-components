@@ -17,8 +17,10 @@ const ROOT = join(import.meta.dir, '../..');
 const STORIES_DIR = join(ROOT, 'src/stories');
 const COMPONENTS_DIR = join(ROOT, 'src/components/atomic-component');
 const TYPES_DIR = join(ROOT, 'src/types');
+const ICONS_PKG_DIR = join(ROOT, 'node_modules/@hcl-software/enchanted-icons-web-component/dist/carbon/es');
 const OUTPUT_DIR = join(import.meta.dir, '../src/data');
 const OUTPUT_FILE = join(OUTPUT_DIR, 'components-metadata.json');
+const ICON_CATALOG_FILE = join(OUTPUT_DIR, 'icon-catalog.json');
 const CHECKSUM_FILE = join(OUTPUT_DIR, '.metadata-checksum');
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -57,13 +59,21 @@ interface MetadataOutput {
   version: string;
   generatedAt: string;
   totalComponents: number;
-  iconCatalog: Record<string, string[]>;
-  iconUsagePattern: {
+  components: ComponentMeta[];
+}
+
+interface IconCatalogOutput {
+  generatedAt: string;
+  totalIcons: number;
+  curatedCount: number;
+  allIcons: string[];
+  curatedIcons: string[];
+  componentIcons: Record<string, string[]>;
+  usagePattern: {
     importPattern: string;
     renderPattern: string;
     svgIconPattern: string;
   };
-  components: ComponentMeta[];
 }
 
 // ─── Checksum ────────────────────────────────────────────────────────────────
@@ -373,26 +383,53 @@ function extractComponentMeta(content: string, _fileName: string) {
 
 // ─── Icon Catalog ────────────────────────────────────────────────────────────
 
-async function extractIconCatalog(): Promise<Record<string, string[]>> {
-  const catalog: Record<string, string[]> = {};
+async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCatalogOutput> {
+  // 1. Scan all icons from the package
+  let allIcons: string[] = [];
+  if (existsSync(ICONS_PKG_DIR)) {
+    const entries = await readdir(ICONS_PKG_DIR, { withFileTypes: true });
+    allIcons = entries
+      .filter(e => e.isDirectory())
+      .map(e => e.name)
+      .sort();
+  }
 
-  // Extract curated icons from ICON_ITEM_TYPE enum
+  // 2. Extract curated icons from ICON_ITEM_TYPE enum
+  const curatedIcons: string[] = [];
   const svgIconTypePath = join(TYPES_DIR, 'enchanted-svg-icon.ts');
   if (existsSync(svgIconTypePath)) {
     const content = await readFile(svgIconTypePath, 'utf-8');
     const enumMatch = content.match(/export\s+enum\s+ICON_ITEM_TYPE\s*\{([\s\S]*?)\}/);
     if (enumMatch) {
-      const entries: string[] = [];
       const entryRegex = /\w+\s*=\s*['"]([^'"]+)['"]/g;
       let match;
       while ((match = entryRegex.exec(enumMatch[1])) !== null) {
-        entries.push(match[1]);
+        curatedIcons.push(match[1]);
       }
-      catalog.curated = entries;
     }
   }
 
-  return catalog;
+  // 3. Build per-component icon mappings
+  const componentIcons: Record<string, string[]> = {};
+  for (const c of components) {
+    if (c.icons.length > 0) {
+      componentIcons[c.name] = c.icons;
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totalIcons: allIcons.length,
+    curatedCount: curatedIcons.length,
+    allIcons,
+    curatedIcons,
+    componentIcons,
+    usagePattern: {
+      importPattern: "import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>';",
+      renderPattern: '<icon-<icon-name>></icon-<icon-name>>',
+      svgIconPattern: '<enchanted-svg-icon .icon=${html`<icon-<icon-name>></icon-<icon-name>>`}></enchanted-svg-icon>',
+    },
+  };
 }
 
 // ─── Tag Name Resolution ─────────────────────────────────────────────────────
@@ -527,8 +564,8 @@ async function main() {
     });
   }
 
-  // 6. Extract icon catalog
-  const iconCatalog = await extractIconCatalog();
+  // 6. Extract icon catalog (separate file)
+  const iconCatalog = await extractIconCatalog(components);
 
   // 7. Build output
   const output: MetadataOutput = {
@@ -536,22 +573,19 @@ async function main() {
     version,
     generatedAt: new Date().toISOString(),
     totalComponents: components.length,
-    iconCatalog,
-    iconUsagePattern: {
-      importPattern: "import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>';",
-      renderPattern: '<icon-<icon-name>></icon-<icon-name>>',
-      svgIconPattern: '<enchanted-svg-icon .icon=${html`<icon-<icon-name>></icon-<icon-name>>`}></enchanted-svg-icon>',
-    },
     components,
   };
 
   // 8. Write output
   await mkdir(OUTPUT_DIR, { recursive: true });
   await writeFile(OUTPUT_FILE, JSON.stringify(output, null, 2), 'utf-8');
+  await writeFile(ICON_CATALOG_FILE, JSON.stringify(iconCatalog, null, 2), 'utf-8');
   await writeFile(CHECKSUM_FILE, checksum, 'utf-8');
 
   console.log(`✓ Generated metadata for ${components.length} components`);
   console.log(`  → ${OUTPUT_FILE}`);
+  console.log(`✓ Generated icon catalog with ${iconCatalog.totalIcons} icons (${iconCatalog.curatedCount} curated)`);
+  console.log(`  → ${ICON_CATALOG_FILE}`);
   console.log(`  → Checksum: ${checksum.slice(0, 12)}...`);
 }
 

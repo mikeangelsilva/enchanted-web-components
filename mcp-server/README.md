@@ -10,18 +10,80 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that e
 ## Setup
 
 ```bash
-# 1. Install MCP server dependencies
 cd mcp-server
 bun install
-
-# 2. Generate component metadata (reads stories + source)
-bun run generate-metadata
-
-# 3. (Optional) Build for distribution
-bun run build
+bun run dev
 ```
 
-The script uses a checksum to skip regeneration when source files haven't changed.
+`bun run dev` regenerates metadata if needed, then starts the MCP server from source.
+
+## Common Commands
+
+```bash
+# Start the server from source
+bun run dev
+
+# Build the Bun-targeted distribution
+bun run build
+
+# Build the Node-targeted distribution to dist-node/
+bun run build:node
+
+# Run all smoke tests
+bun run test
+
+# Run one smoke test file
+bun run test:fuzzy-component-lookup
+bun run test:fuzzy-icon-lookup
+
+# Regenerate metadata only
+bun run generate-metadata
+
+# Remove generated files
+bun run clean
+```
+
+Generated metadata under `src/data/` is intentionally ignored from Git. The commands above regenerate it on demand, and the generator uses a checksum to skip unnecessary work when source files haven't changed.
+
+`bun run clean` removes generated metadata and both build outputs: `src/data/`, `dist/`, and `dist-node/`.
+
+## Project Structure
+
+```
+mcp-server/
+  src/
+    index.ts                        # Server entry point, type exports
+    utils/
+      fuzzy-component-lookup.ts     # Shared component name resolution (find/suggest/search)
+      fuzzy-icon-lookup.ts          # Shared icon search with ranked fuzzy matching
+    tools/
+      list-components.ts            # list_components tool
+      get-component.ts              # get_component tool
+      search-components.ts          # search_components tool
+      get-usage-example.ts          # get_usage_example tool
+      get-icon-usage.ts             # get_icon_usage tool
+      search-icons.ts               # search_icons tool
+    resources/
+      component-metadata.ts         # MCP resources (enchanted://components, enchanted://component/{name})
+    data/
+      components-metadata.json      # Generated component metadata (gitignored)
+      icon-catalog.json             # Generated icon catalog (gitignored)
+  tests/
+    fuzzy-component-lookup.test.ts  # Smoke tests for fuzzy matching
+    fuzzy-icon-lookup.test.ts       # Smoke tests for icon fuzzy matching
+  scripts/
+    generate-metadata.ts            # Metadata generation script
+```
+
+Generated directories such as `src/data/`, `dist/`, and `dist-node/` can be removed with `bun run clean` and recreated by the build, test, and dev scripts.
+
+## Generated Files
+
+- `src/data/` is generated and gitignored
+- `bun run dev`, `bun run build`, `bun run test`, and `bun run inspect` regenerate metadata automatically
+- `bun run generate-metadata` regenerates metadata only
+- `bun run generate-metadata:force` ignores the checksum and rebuilds metadata from scratch
+- `bun run clean` removes generated metadata and build output
 
 ## Available Tools
 
@@ -32,6 +94,7 @@ The script uses a checksum to skip regeneration when source files haven't change
 | `search_components` | Search components by name, description, properties, or category | `query: string`, `category?: string` |
 | `get_usage_example` | Get HTML usage examples for a component | `name: string`, `variant?: "basic" \| "allStates"` |
 | `get_icon_usage` | Get icon catalog and usage patterns | `query?: string` |
+| `search_icons` | Search icons by name with fuzzy matching and typo tolerance | `query: string`, `curatedOnly?: boolean` |
 
 ## Available Resources
 
@@ -50,7 +113,7 @@ The script uses a checksum to skip regeneration when source files haven't change
 
 ### VS Code / GitHub Copilot
 
-Add to `.vscode/mcp.json` (already included in this repo):
+Add to `.vscode/mcp.json`
 
 ```json
 {
@@ -117,29 +180,6 @@ Any MCP-compatible tool that supports stdio transport can connect using:
 bun run /absolute/path/to/enchanted-web-components/mcp-server/dist/index.js
 ```
 
-## Metadata Generation
-
-The metadata is generated from two sources:
-
-1. **Story files** (`src/stories/*.stories.ts`) — component descriptions, argTypes (property name, type, default, description, category, control), usage examples from render templates
-2. **Component source** (`src/components/atomic-component/enchanted-*.ts`) — `@property()` declarations, events (`CustomEvent`/`Event` dispatches), slots, CSS parts, icon imports
-
-The generated JSON is stored at `mcp-server/src/data/components-metadata.json`.
-
-### Staleness Check
-
-The script computes a SHA-256 checksum of all source files and stores it in `src/data/.metadata-checksum`. On subsequent runs, it compares checksums and skips regeneration if nothing changed.
-
-### Regeneration
-
-```bash
-# From mcp-server directory (normal — skips if unchanged)
-bun run generate-metadata
-
-# Force regeneration (ignores checksum)
-bun run generate-metadata:force
-```
-
 ## Icon Metadata
 
 The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 domain-specific icons) and per-component icon mappings showing which icons each component imports. The `get_icon_usage` tool returns:
@@ -152,11 +192,13 @@ The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 d
 
 ## Troubleshooting
 
-**Server won't start**: Ensure `bun install` has been run in the `mcp-server/` directory and metadata has been generated.
+**Server won't start**: Ensure `bun install` has been run in the `mcp-server/` directory. `bun run dev` regenerates metadata automatically before launching.
 
-**Metadata file not found**: Run `bun run generate-metadata` from the `mcp-server/` directory.
+**Metadata file not found**: Run `bun run generate-metadata` from the `mcp-server/` directory, or use `bun run dev`, `bun run build`, or `bun run test` which regenerate metadata automatically.
 
-**Stale metadata**: Delete `src/data/.metadata-checksum` and re-run the generation script.
+**Need a fresh state**: Run `bun run clean` to remove generated metadata and build artifacts, then rerun `bun run build` or `bun run test`.
+
+**Stale metadata**: Run `bun run generate-metadata:force`.
 
 **VS Code not connecting**: Reload the VS Code window after adding `.vscode/mcp.json`. Check the MCP output panel for errors.
 

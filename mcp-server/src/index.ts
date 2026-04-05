@@ -9,6 +9,7 @@ import { registerGetComponent } from './tools/get-component.js';
 import { registerSearchComponents } from './tools/search-components.js';
 import { registerGetUsageExample } from './tools/get-usage-example.js';
 import { registerGetIconUsage } from './tools/get-icon-usage.js';
+import { registerSearchIcons } from './tools/search-icons.js';
 import { registerResources } from './resources/component-metadata.js';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -47,13 +48,21 @@ export interface MetadataOutput {
   version: string;
   generatedAt: string;
   totalComponents: number;
-  iconCatalog: Record<string, string[]>;
-  iconUsagePattern: {
+  components: ComponentMeta[];
+}
+
+export interface IconCatalogOutput {
+  generatedAt: string;
+  totalIcons: number;
+  curatedCount: number;
+  allIcons: string[];
+  curatedIcons: string[];
+  componentIcons: Record<string, string[]>;
+  usagePattern: {
     importPattern: string;
     renderPattern: string;
     svgIconPattern: string;
   };
-  components: ComponentMeta[];
 }
 
 // ─── Load Metadata ──────────────────────────────────────────────────────────
@@ -64,10 +73,17 @@ async function loadMetadata(): Promise<MetadataOutput> {
   return JSON.parse(content) as MetadataOutput;
 }
 
+async function loadIconCatalog(): Promise<IconCatalogOutput> {
+  const catalogPath = join(import.meta.dir, 'data', 'icon-catalog.json');
+  const content = await readFile(catalogPath, 'utf-8');
+  return JSON.parse(content) as IconCatalogOutput;
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 async function main() {
   const metadata = await loadMetadata();
+  const iconCatalog = await loadIconCatalog();
 
   const server = new McpServer({
     name: 'enchanted-web-components',
@@ -85,7 +101,8 @@ async function main() {
   registerGetComponent(server, metadata);
   registerSearchComponents(server, metadata);
   registerGetUsageExample(server, metadata);
-  registerGetIconUsage(server, metadata);
+  registerGetIconUsage(server, iconCatalog);
+  registerSearchIcons(server, iconCatalog);
 
   // Register resources
   registerResources(server, metadata);

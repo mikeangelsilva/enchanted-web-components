@@ -1,4 +1,4 @@
 node_modules/
 dist/
-src/data/components-metadata.json
-src/data/.metadata-checksum
+dist-node/
+src/data/

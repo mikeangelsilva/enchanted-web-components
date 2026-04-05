@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MetadataOutput } from '../index.js';
+import { createFuzzyComponentLookup } from '../utils/fuzzy-component-lookup.js';
 
 export function registerGetUsageExample(server: McpServer, metadata: MetadataOutput) {
+  const lookup = createFuzzyComponentLookup(metadata.components);
+
   server.registerTool(
     'get_usage_example',
     {
@@ -13,17 +16,19 @@ export function registerGetUsageExample(server: McpServer, metadata: MetadataOut
       },
     },
     async ({ name, variant }) => {
-      const normalized = name.startsWith('enchanted-') ? name : `enchanted-${name}`;
-      const component = metadata.components.find(
-        (c) => c.name === normalized || c.tagName === normalized,
-      );
+      console.error(`Fetching usage example for component: ${name}, variant: ${variant ?? 'basic'}`);
+      const component = lookup.find(name);
 
       if (!component) {
+        const suggestions = lookup.suggest(name);
+        const hint = suggestions.length > 0
+          ? ` Did you mean: ${suggestions.join(', ')}?`
+          : ' Use list_components to see all available components.';
         return {
           content: [
             {
               type: 'text' as const,
-              text: `Component "${name}" not found. Use list_components to see all available components.`,
+              text: `Component "${name}" not found.${hint}`,
             },
           ],
           isError: true,
