@@ -320,7 +320,7 @@ When using the published package in your application:
 npm install @hcl-software/enchanted-web-components
 
 // Import component from the published package
-import '@hcl-software/enchanted-web-components/dist/components/ac/enchanted-button';
+import '@hcl-software/enchanted-web-components/components/atomic-component/enchanted-button';
 
 // Use in Lit template
 render() {
