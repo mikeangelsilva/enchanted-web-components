@@ -130,6 +130,34 @@ function isRelevantMatch(query: string, componentName: string): boolean {
   return false;
 }
 
+// ─── Search Result Ranking ───────────────────────────────────────────────────
+
+/**
+ * Assign a tier to a component based on how closely it matches the query.
+ *
+ * - Tier 0: Short name equals query exactly (`"button"` → `"enchanted-button"`)
+ * - Tier 1: Component name is exactly `"enchanted-" + query` (prefix match, no extra segments)
+ * - Tier 2: Query appears as a whole hyphen-delimited segment in the name
+ * - Tier 3: Everything else (fuzzy / substring / description matches)
+ */
+function matchTier(query: string, componentName: string): number {
+  const q = query.toLowerCase().replace(/^enchanted-/, '');
+  const short = componentName.replace(/^enchanted-/, '');
+
+  // Tier 0 — exact short-name match
+  if (short === q) return 0;
+
+  // Tier 1 — prefix: component name starts with the query as its first segment
+  if (short === q || componentName === `enchanted-${q}`) return 1;
+
+  // Tier 2 — the query is an exact hyphen-delimited token
+  const tokens = short.split('-');
+  if (tokens.includes(q)) return 2;
+
+  // Tier 3 — everything else
+  return 3;
+}
+
 // ─── Index Builders ──────────────────────────────────────────────────────────
 
 /**
@@ -220,14 +248,25 @@ export function createFuzzyComponentLookup(components: ComponentMeta[]): FuzzyCo
   /** @see FuzzyComponentLookup.search */
   function search(query: string, category?: string): ComponentMeta[] {
     const fuseResults = searchFuse.search(query);
-    let results = fuseResults.map((r) => components[r.item.index]);
+    let results = fuseResults.map((r) => ({
+      component: components[r.item.index],
+      score: r.score ?? 1,
+    }));
 
     if (category) {
       const cat = category.toLowerCase();
-      results = results.filter((c) => c.category.toLowerCase().includes(cat));
+      results = results.filter((r) => r.component.category.toLowerCase().includes(cat));
     }
 
-    return results;
+    // Re-rank by match tier, preserving Fuse score within each tier
+    const ranked = results
+      .map((r) => ({
+        ...r,
+        tier: matchTier(query, r.component.name),
+      }))
+      .sort((a, b) => a.tier - b.tier || a.score - b.score);
+
+    return ranked.map((r) => r.component);
   }
 
   return { find, suggest, search };

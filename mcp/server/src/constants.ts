@@ -36,8 +36,8 @@ export const DEFAULT_MAX_SUGGESTIONS = 5;
 /** Fuse.js threshold for name-based component lookup (lenient). */
 export const FUSE_NAME_THRESHOLD = 0.4;
 
-/** Fuse.js threshold for broad multi-field component search (very lenient). */
-export const FUSE_SEARCH_THRESHOLD = 0.35;
+/** Fuse.js threshold for broad multi-field component search. */
+export const FUSE_SEARCH_THRESHOLD = 0.3;
 
 /** Fuse.js threshold for icon search. */
 export const FUSE_ICON_THRESHOLD = 0.3;

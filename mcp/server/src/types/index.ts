@@ -7,6 +7,76 @@
 
 // ─── Component Metadata ──────────────────────────────────────────────────────
 
+// ─── Related Type Definitions ────────────────────────────────────────────────
+
+/** A single property within an interface or type alias. */
+export interface InterfaceProp {
+  /** Property name. */
+  name: string;
+  /** TypeScript type string, e.g. `"string"`, `"Action[]"`. */
+  type: string;
+  /** Whether the property is required (`true`) or optional (`false`). */
+  required: boolean;
+  /** Optional description extracted from JSDoc or inline comments. */
+  description?: string;
+}
+
+/** An enum definition extracted from a type file. */
+export interface EnumDef {
+  kind: 'enum';
+  /** Enum name, e.g. `"BUTTON_VARIANT"`. */
+  name: string;
+  /** npm import path for this type, e.g. `"@hcl-software/enchanted-web-components/types/cssClassEnums"`. */
+  importPath: string;
+  /** Map of member names to their string values, e.g. `{ BUTTON_TEXT_VAR: "text" }`. */
+  members: Record<string, string>;
+  /** Comma-separated values for large enums (≥ 20 members) to save tokens. */
+  compact?: string;
+}
+
+/** An interface or type alias definition extracted from a type file. */
+export interface InterfaceDef {
+  kind: 'interface';
+  /** Interface / type name, e.g. `"EnchantedDataGridColDef"`. */
+  name: string;
+  /** npm import path for this type. */
+  importPath: string;
+  /** All declared properties of the interface. */
+  properties: InterfaceProp[];
+  /** For types built with `Omit<Base, 'field'>`, the base type name. */
+  baseType?: string;
+  /** For `Omit` types, the excluded field names. */
+  omittedFields?: string[];
+}
+
+/** An exported constant extracted from a type file. */
+export interface ConstantDef {
+  kind: 'constant';
+  /** Constant name, e.g. `"DEFAULT_ROWS_OPTIONS"`. */
+  name: string;
+  /** npm import path for this constant. */
+  importPath: string;
+  /** The literal value (JSON-serialisable). */
+  value: unknown;
+  /** TypeScript type description, e.g. `"number[]"`, `"number"`, `"string"`. */
+  valueType: string;
+}
+
+/** Union of all related-type definitions attached to a component. */
+export type RelatedTypeDef = EnumDef | InterfaceDef | ConstantDef;
+
+/** Reference to the source enum for a property's option values. */
+export interface EnumSourceRef {
+  /** Enum name, e.g. `"BUTTON_VARIANT"`. */
+  enumName: string;
+  /** npm import path for the enum. */
+  importPath: string;
+  /** Map of member names to resolved string values. */
+  members: Record<string, string>;
+}
+
+// ─── Component Metadata ──────────────────────────────────────────────────────
+
 /** Metadata for a single component property (attribute). */
 export interface PropertyMeta {
   /** Property name as it appears on the element, e.g. `"disabled"`. */
@@ -21,10 +91,12 @@ export interface PropertyMeta {
   category: string;
   /** Storybook control type, e.g. `"boolean"`, `"text"`. */
   control: string;
-  /** Allowed discrete values when the property is an enum. */
+  /** Allowed discrete values when the property is an enum (resolved to actual string values). */
   options?: string[];
   /** Whether the property reflects to an HTML attribute. */
   reflect?: boolean;
+  /** Reference to the source enum when options originate from a TypeScript enum. */
+  enumSource?: EnumSourceRef;
 }
 
 /** Metadata for a component event. */
@@ -57,6 +129,8 @@ export interface ComponentMeta {
   icons: string[];
   /** Keyed HTML usage examples (`"basic"`, `"allStates"`, etc.). */
   usageExamples: Record<string, string>;
+  /** Related type definitions (enums, interfaces, constants) extracted from the component's type file. */
+  relatedTypes: RelatedTypeDef[];
 }
 
 /** Top-level shape of `components-metadata.json`. */

@@ -38,23 +38,43 @@ export function registerGetIconUsage(server: McpServer, iconCatalog: IconCatalog
         curatedIcons = curatedIconsLookup.search(trimmedQuery);
       }
 
+      // When a query yields no results, return a plain not-found message.
+      if (trimmedQuery && allIcons.length === 0) {
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `No icons found matching "${trimmedQuery}". Try a different search term, or call get_icon_usage without a query to browse all icons.`,
+            },
+          ],
+        };
+      }
+
+      // When a query is provided, only return the filtered icon results.
+      // Component mappings are only useful for a no-query "give me everything" call.
+      const payload = trimmedQuery
+        ? {
+            usagePattern: iconCatalog.usagePattern,
+            totalIcons: allIcons.length,
+            allIcons,
+            curatedIcons,
+            curatedCount: curatedIcons.length,
+          }
+        : {
+            usagePattern: iconCatalog.usagePattern,
+            totalIcons: iconCatalog.totalIcons,
+            allIcons,
+            allIconsCount: allIcons.length,
+            curatedIcons,
+            curatedCount: curatedIcons.length,
+            componentIconMappings: iconCatalog.componentIcons,
+          };
+
       return {
         content: [
           {
             type: 'text' as const,
-            text: JSON.stringify(
-              {
-                usagePattern: iconCatalog.usagePattern,
-                totalIcons: iconCatalog.totalIcons,
-                allIcons,
-                allIconsCount: allIcons.length,
-                curatedIcons,
-                curatedCount: curatedIcons.length,
-                componentIconMappings: iconCatalog.componentIcons,
-              },
-              null,
-              2,
-            ),
+            text: JSON.stringify(payload, null, 2),
           },
         ],
       };

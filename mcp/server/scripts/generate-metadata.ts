@@ -28,6 +28,46 @@ const CHECKSUM_FILE = join(OUTPUT_DIR, '.metadata-checksum');
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
+interface InterfaceProp {
+  name: string;
+  type: string;
+  required: boolean;
+  description?: string;
+}
+
+interface EnumDef {
+  kind: 'enum';
+  name: string;
+  importPath: string;
+  members: Record<string, string>;
+  compact?: string;
+}
+
+interface InterfaceDef {
+  kind: 'interface';
+  name: string;
+  importPath: string;
+  properties: InterfaceProp[];
+  baseType?: string;
+  omittedFields?: string[];
+}
+
+interface ConstantDef {
+  kind: 'constant';
+  name: string;
+  importPath: string;
+  value: unknown;
+  valueType: string;
+}
+
+type RelatedTypeDef = EnumDef | InterfaceDef | ConstantDef;
+
+interface EnumSourceRef {
+  enumName: string;
+  importPath: string;
+  members: Record<string, string>;
+}
+
 interface PropertyMeta {
   name: string;
   type: string;
@@ -37,6 +77,7 @@ interface PropertyMeta {
   control: string;
   options?: string[];
   reflect?: boolean;
+  enumSource?: EnumSourceRef;
 }
 
 interface EventMeta {
@@ -55,6 +96,7 @@ interface ComponentMeta {
   cssParts: string[];
   icons: string[];
   usageExamples: Record<string, string>;
+  relatedTypes: RelatedTypeDef[];
 }
 
 interface MetadataOutput {
@@ -92,11 +134,18 @@ async function collectSourceFiles(): Promise<string[]> {
   );
   files.push(...componentFiles.map((f) => join(COMPONENTS_DIR, f)));
 
-  const cssEnumsPath = join(TYPES_DIR, 'cssClassEnums.ts');
-  if (existsSync(cssEnumsPath)) files.push(cssEnumsPath);
+  // Include ALL type files (not just cssClassEnums and enchanted-svg-icon)
+  if (existsSync(TYPES_DIR)) {
+    const typeFiles = (await readdir(TYPES_DIR)).filter((f) => f.endsWith('.ts'));
+    files.push(...typeFiles.map((f) => join(TYPES_DIR, f)));
+  }
 
-  const svgIconTypePath = join(TYPES_DIR, 'enchanted-svg-icon.ts');
-  if (existsSync(svgIconTypePath)) files.push(svgIconTypePath);
+  // Include component-level utility files
+  const COMPONENTS_BASE = join(ROOT, 'src/components');
+  for (const util of ['constants.ts', 'localization.ts', 'exportParts.ts', 'tags.ts']) {
+    const p = join(COMPONENTS_BASE, util);
+    if (existsSync(p)) files.push(p);
+  }
 
   return files.sort();
 }
@@ -119,6 +168,419 @@ async function isMetadataFresh(checksum: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// ─── Type File Parsers ───────────────────────────────────────────────────────
+
+const PACKAGE_TYPES_IMPORT = '@hcl-software/enchanted-web-components/types';
+
+/**
+ * Parse all enum definitions from a TypeScript source file.
+ * Handles `export enum Foo { A = 'a', B = 'b' }`.
+ * Uses brace-counting to handle values containing `{` and `}` (e.g. template strings).
+ */
+function parseEnums(content: string): Array<{ name: string; members: Record<string, string> }> {
+  const results: Array<{ name: string; members: Record<string, string> }> = [];
+  const enumStartRegex = /export\s+enum\s+(\w+)\s*\{/g;
+  let match;
+  while ((match = enumStartRegex.exec(content)) !== null) {
+    const name = match[1];
+    // Brace-count to find the matching close brace
+    let depth = 1;
+    let i = match.index + match[0].length;
+    const start = i;
+    let inString: string | null = null;
+    while (i < content.length && depth > 0) {
+      const ch = content[i];
+      if (inString) {
+        if (ch === inString) inString = null;
+      } else {
+        if (ch === "'" || ch === '"' || ch === '`') inString = ch;
+        else if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+      }
+      if (depth > 0) i++;
+    }
+    const body = content.slice(start, i);
+    const members: Record<string, string> = {};
+    const memberRegex = /(\w+)\s*=\s*['"]([^'"]*)['"]/g;
+    let m;
+    while ((m = memberRegex.exec(body)) !== null) {
+      members[m[1]] = m[2];
+    }
+    if (Object.keys(members).length > 0) {
+      results.push({ name, members });
+    }
+  }
+  return results;
+}
+
+/**
+ * Parse interface and type alias definitions from a TypeScript source file.
+ * Handles:
+ * - `export type X = { prop: Type; prop?: Type; }`
+ * - `export interface X { ... }`
+ * - `export type X = Omit<Y, 'z'>`
+ * - `export type X = (arg: T) => R` (function types)
+ */
+function parseInterfaces(
+  content: string,
+): Array<{
+  name: string;
+  properties: InterfaceProp[];
+  baseType?: string;
+  omittedFields?: string[];
+}> {
+  const results: Array<{
+    name: string;
+    properties: InterfaceProp[];
+    baseType?: string;
+    omittedFields?: string[];
+  }> = [];
+
+  // Match Omit<Base, 'field'> types
+  const omitRegex =
+    /export\s+type\s+(\w+)\s*=\s*Omit<(\w+),\s*['"]([^'"]+)['"]\s*>/g;
+  let match;
+  while ((match = omitRegex.exec(content)) !== null) {
+    results.push({
+      name: match[1],
+      properties: [],
+      baseType: match[2],
+      omittedFields: [match[3]],
+    });
+  }
+  const omitNames = new Set(results.map((r) => r.name));
+
+  // Match function type aliases: export type X = (args) => R
+  const fnTypeRegex =
+    /export\s+type\s+(\w+)\s*=\s*\(([^)]*)\)\s*=>\s*([^;\n]+)/g;
+  while ((match = fnTypeRegex.exec(content)) !== null) {
+    const name = match[1];
+    if (omitNames.has(name)) continue;
+    results.push({
+      name,
+      properties: [
+        { name: '(signature)', type: `(${match[2].trim()}) => ${match[3].trim()}`, required: true },
+      ],
+    });
+  }
+  const fnNames = new Set(
+    results.filter((r) => r.properties.some((p) => p.name === '(signature)')).map((r) => r.name),
+  );
+
+  // Match type = { ... } or interface { ... } with brace-counting
+  const typeOrIfaceRegex =
+    /export\s+(?:type|interface)\s+(\w+)\s*(?:=\s*)?\{/g;
+  while ((match = typeOrIfaceRegex.exec(content)) !== null) {
+    const name = match[1];
+    if (omitNames.has(name) || fnNames.has(name)) continue;
+
+    // Brace-count to find matching close
+    let depth = 1;
+    let i = match.index + match[0].length;
+    const start = i;
+    while (i < content.length && depth > 0) {
+      if (content[i] === '{') depth++;
+      else if (content[i] === '}') depth--;
+      if (depth > 0) i++;
+    }
+    const body = content.slice(start, i);
+
+    // Parse property lines: name?: Type; or name: Type;
+    const properties: InterfaceProp[] = [];
+    const propLineRegex = /^\s*(\w+)(\??):\s*(.+?);?\s*$/gm;
+    let pm;
+    while ((pm = propLineRegex.exec(body)) !== null) {
+      const propType = pm[3]
+        .replace(/\/\/.*$/, '')
+        .replace(/\/\*.*?\*\//g, '')
+        .trim();
+      // Skip lines that look like nested type definitions or method bodies
+      if (propType.includes('=>') && propType.includes('(')) {
+        properties.push({
+          name: pm[1],
+          type: propType,
+          required: pm[2] !== '?',
+        });
+      } else {
+        properties.push({
+          name: pm[1],
+          type: propType,
+          required: pm[2] !== '?',
+        });
+      }
+    }
+
+    if (properties.length > 0) {
+      results.push({ name, properties });
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Parse exported constants from a TypeScript source file.
+ * Handles arrays, numbers, strings.
+ */
+function parseConstants(
+  content: string,
+): Array<{ name: string; value: unknown; valueType: string }> {
+  const results: Array<{ name: string; value: unknown; valueType: string }> = [];
+
+  // Array constants: export const X = [1, 2, 3];  or  export const X: Type[] = [...]
+  const arrayRegex =
+    /export\s+const\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\[([^\]]*)\]/g;
+  let match;
+  while ((match = arrayRegex.exec(content)) !== null) {
+    const name = match[1];
+    // Skip tag name constants and non-data arrays
+    if (name.endsWith('_TAG_NAME') || name.endsWith('_TAG')) continue;
+    const elements = match[2]
+      .split(',')
+      .map((e) => e.trim())
+      .filter(Boolean)
+      .map((e) => {
+        // Try to parse as number
+        const num = Number(e);
+        if (!isNaN(num)) return num;
+        // Strip quotes for strings
+        return e.replace(/^['"]|['"]$/g, '');
+      });
+    if (elements.length > 0) {
+      const valueType = typeof elements[0] === 'number' ? 'number[]' : 'string[]';
+      results.push({ name, value: elements, valueType });
+    }
+  }
+
+  // Numeric constants: export const X = 123;
+  const numRegex =
+    /export\s+const\s+(\w+)(?:\s*:\s*number)?\s*=\s*(\d+)\s*;/g;
+  while ((match = numRegex.exec(content)) !== null) {
+    results.push({ name: match[1], value: Number(match[2]), valueType: 'number' });
+  }
+
+  // String constants: export const X = 'value';
+  const strRegex =
+    /export\s+const\s+(\w+)(?:\s*:\s*string)?\s*=\s*['"]([^'"]+)['"]\s*;/g;
+  while ((match = strRegex.exec(content)) !== null) {
+    const name = match[1];
+    // Skip tag names and import paths
+    if (name.endsWith('_TAG_NAME') || name.endsWith('_TAG')) continue;
+    results.push({ name, value: match[2], valueType: 'string' });
+  }
+
+  return results;
+}
+
+/**
+ * Build a global enum resolution map from all parsed enums.
+ * Maps "EnumName.MEMBER" → "resolved_value".
+ */
+function buildEnumResolutionMap(
+  allEnums: Map<string, { members: Record<string, string>; importPath: string }>,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const [enumName, { members }] of allEnums) {
+    for (const [member, value] of Object.entries(members)) {
+      map.set(`${enumName}.${member}`, value);
+    }
+  }
+  return map;
+}
+
+/**
+ * Resolve a value through the enum resolution map.
+ * If the value matches "EnumName.MEMBER", return the resolved string value;
+ * otherwise return the original.
+ */
+function resolveValue(value: string, enumMap: Map<string, string>): string {
+  return enumMap.get(value) ?? value;
+}
+
+/**
+ * For a list of option values, find which enum they originate from
+ * and return an EnumSourceRef. Returns undefined if no enum matches.
+ */
+function findEnumSource(
+  rawOptions: string[],
+  allEnums: Map<string, { members: Record<string, string>; importPath: string }>,
+): EnumSourceRef | undefined {
+  for (const opt of rawOptions) {
+    const dotIdx = opt.indexOf('.');
+    if (dotIdx < 0) continue;
+    const enumName = opt.slice(0, dotIdx);
+    const enumData = allEnums.get(enumName);
+    if (enumData) {
+      return {
+        enumName,
+        importPath: enumData.importPath,
+        members: enumData.members,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parse all type files and build global structures.
+ */
+async function parseAllTypeFiles(): Promise<{
+  allEnums: Map<string, { members: Record<string, string>; importPath: string }>;
+  enumResolutionMap: Map<string, string>;
+  typeFileData: Map<string, { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }>;
+}> {
+  const allEnums = new Map<string, { members: Record<string, string>; importPath: string }>();
+  const typeFileData = new Map<
+    string,
+    { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }
+  >();
+
+  if (!existsSync(TYPES_DIR)) {
+    return { allEnums, enumResolutionMap: new Map(), typeFileData };
+  }
+
+  const typeFiles = (await readdir(TYPES_DIR)).filter((f) => f.endsWith('.ts'));
+
+  for (const file of typeFiles) {
+    const content = await readFile(join(TYPES_DIR, file), 'utf-8');
+    const baseName = file.replace('.ts', '');
+    const importPath = `${PACKAGE_TYPES_IMPORT}/${baseName}`;
+
+    const parsedEnums = parseEnums(content);
+    const parsedInterfaces = parseInterfaces(content);
+    const parsedConstants = parseConstants(content);
+
+    const enumDefs: EnumDef[] = parsedEnums.map((e) => {
+      const memberCount = Object.keys(e.members).length;
+      const def: EnumDef = {
+        kind: 'enum',
+        name: e.name,
+        importPath,
+        members: e.members,
+      };
+      if (memberCount >= 20) {
+        def.compact = Object.values(e.members).join(', ');
+      }
+      return def;
+    });
+
+    const interfaceDefs: InterfaceDef[] = parsedInterfaces.map((iface) => ({
+      kind: 'interface' as const,
+      name: iface.name,
+      importPath,
+      properties: iface.properties,
+      ...(iface.baseType ? { baseType: iface.baseType } : {}),
+      ...(iface.omittedFields ? { omittedFields: iface.omittedFields } : {}),
+    }));
+
+    const constantDefs: ConstantDef[] = parsedConstants.map((c) => ({
+      kind: 'constant' as const,
+      name: c.name,
+      importPath,
+      value: c.value,
+      valueType: c.valueType,
+    }));
+
+    typeFileData.set(baseName, { enums: enumDefs, interfaces: interfaceDefs, constants: constantDefs });
+
+    // Register enums globally
+    for (const e of parsedEnums) {
+      allEnums.set(e.name, { members: e.members, importPath });
+    }
+  }
+
+  const enumResolutionMap = buildEnumResolutionMap(allEnums);
+  return { allEnums, enumResolutionMap, typeFileData };
+}
+
+/**
+ * Resolve CSS part references (e.g. "BUTTON_PARTS.BUTTON" → "button").
+ */
+function resolveCssParts(
+  rawParts: string[],
+  enumMap: Map<string, string>,
+): string[] {
+  const resolved: string[] = [];
+  for (const part of rawParts) {
+    const value = enumMap.get(part);
+    if (value) {
+      resolved.push(value);
+    } else if (part.startsWith('this.')) {
+      // Dynamic part — skip the reference, not resolvable statically
+      continue;
+    } else {
+      resolved.push(part);
+    }
+  }
+  return [...new Set(resolved)];
+}
+
+/**
+ * Build relatedTypes for a component by looking up its dedicated type file
+ * and mapping enum-backed properties to their source enums in cssClassEnums.
+ */
+function buildRelatedTypes(
+  componentName: string,
+  properties: PropertyMeta[],
+  typeFileData: Map<string, { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }>,
+): RelatedTypeDef[] {
+  const related: RelatedTypeDef[] = [];
+  const addedNames = new Set<string>();
+
+  // 1. Include all types from the component's dedicated type file.
+  //    Try exact match first, then fall back to prefix match (e.g. enchanted-data-grid-generic → enchanted-data-grid)
+  let typeData = typeFileData.get(componentName);
+  if (!typeData) {
+    // Try stripping known suffixes like "-generic"
+    for (const [key, data] of typeFileData) {
+      if (componentName.startsWith(key)) {
+        typeData = data;
+        break;
+      }
+    }
+  }
+  if (typeData) {
+    for (const e of typeData.enums) {
+      if (!addedNames.has(e.name)) {
+        related.push(e);
+        addedNames.add(e.name);
+      }
+    }
+    for (const i of typeData.interfaces) {
+      if (!addedNames.has(i.name)) {
+        related.push(i);
+        addedNames.add(i.name);
+      }
+    }
+    for (const c of typeData.constants) {
+      if (!addedNames.has(c.name)) {
+        related.push(c);
+        addedNames.add(c.name);
+      }
+    }
+  }
+
+  // 2. Include enums from cssClassEnums that back this component's properties
+  for (const prop of properties) {
+    if (prop.enumSource && !addedNames.has(prop.enumSource.enumName)) {
+      const memberCount = Object.keys(prop.enumSource.members).length;
+      const def: EnumDef = {
+        kind: 'enum',
+        name: prop.enumSource.enumName,
+        importPath: prop.enumSource.importPath,
+        members: prop.enumSource.members,
+      };
+      if (memberCount >= 20) {
+        def.compact = Object.values(prop.enumSource.members).join(', ');
+      }
+      related.push(def);
+      addedNames.add(prop.enumSource.enumName);
+    }
+  }
+
+  return related;
 }
 
 // ─── Story Parsing ───────────────────────────────────────────────────────────
@@ -495,6 +957,14 @@ async function main() {
   // 3. Build tag name map
   const tagNameMap = await buildTagNameMap();
 
+  // 3b. Parse all type files (enums, interfaces, constants)
+  const { allEnums, enumResolutionMap, typeFileData } = await parseAllTypeFiles();
+  console.log(
+    `  Parsed ${allEnums.size} enums, ` +
+      `${[...typeFileData.values()].reduce((s, d) => s + d.interfaces.length, 0)} interfaces, ` +
+      `${[...typeFileData.values()].reduce((s, d) => s + d.constants.length, 0)} constants`,
+  );
+
   // 4. Process story files
   const storyFiles = (await readdir(STORIES_DIR)).filter((f) => f.endsWith('.stories.ts')).sort();
 
@@ -580,7 +1050,46 @@ async function main() {
       cssParts: source.cssParts,
       icons: source.icons,
       usageExamples: story?.usageExamples ?? {},
+      relatedTypes: [],
     });
+  }
+
+  // 5b. Resolve enum values, attach enumSource, resolve cssParts, build relatedTypes
+  for (const comp of components) {
+    // Save raw options before resolution for enum source lookup
+    const rawOptionsMap = new Map<string, string[]>();
+    for (const prop of comp.properties) {
+      if (prop.options && prop.options.length > 0) {
+        rawOptionsMap.set(prop.name, [...prop.options]);
+      }
+    }
+
+    // Resolve property options and defaults
+    for (const prop of comp.properties) {
+      if (prop.options) {
+        prop.options = prop.options.map((o) => resolveValue(o, enumResolutionMap));
+      }
+      if (prop.default) {
+        prop.default = resolveValue(prop.default, enumResolutionMap);
+      }
+    }
+
+    // Attach enumSource to properties with enum-backed options
+    for (const prop of comp.properties) {
+      const rawOpts = rawOptionsMap.get(prop.name);
+      if (rawOpts) {
+        const source = findEnumSource(rawOpts, allEnums);
+        if (source) {
+          prop.enumSource = source;
+        }
+      }
+    }
+
+    // Resolve CSS parts
+    comp.cssParts = resolveCssParts(comp.cssParts, enumResolutionMap);
+
+    // Build relatedTypes
+    comp.relatedTypes = buildRelatedTypes(comp.name, comp.properties, typeFileData);
   }
 
   // 6. Extract icon catalog (separate file)

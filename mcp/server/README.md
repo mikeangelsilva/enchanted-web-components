@@ -209,6 +209,46 @@ The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 d
 - **Curated icon list**: Filterable by name
 - **Component icon mappings**: Which icons each component uses
 
+## Type & Enum Resolution
+
+The metadata generator parses all TypeScript type files in `src/types/` and exposes:
+
+- **Enum values resolved**: Property options like `BUTTON_VARIANT.BUTTON_CONTAINED_VAR` are resolved to actual string values like `"contained"`. CSS parts references are also resolved.
+- **Enum source tracking**: Properties with enum-backed options include an `enumSource` field with the enum name, import path, and all members.
+- **Related types**: Each component includes a `relatedTypes` array containing all enums, interfaces, and constants from its dedicated type file plus any enums referenced by its properties. This eliminates the need to grep `node_modules` for type definitions.
+
+### relatedTypes Structure
+
+Each entry in `relatedTypes` is one of:
+
+| Kind | Fields |
+|------|--------|
+| `enum` | `name`, `importPath`, `members` (key→value map), optional `compact` (comma-separated values for large enums) |
+| `interface` | `name`, `importPath`, `properties` (name, type, required), optional `baseType`, `omittedFields` |
+| `constant` | `name`, `importPath`, `value`, `valueType` |
+
+### Usage Example Output
+
+The `get_usage_example` tool now returns:
+
+1. Component import statement
+2. Type import statements for related enums/interfaces/constants
+3. Property value hints showing allowed values and their source enums
+4. HTML usage example
+
+## Search Ranking
+
+Component search uses tiered ranking to ensure the most relevant results appear first:
+
+| Tier | Match Type | Example |
+|------|-----------|---------|
+| 0 | Exact short-name match | `"button"` → `enchanted-button` first |
+| 1 | Prefix match | `"data-grid"` → `enchanted-data-grid` before `enchanted-data-grid-generic` |
+| 2 | Word-boundary segment | `"select"` → `enchanted-select` before `enchanted-multiple-select-chip` |
+| 3 | Fuzzy match | Typos and partial matches |
+
+Within each tier, results are ordered by Fuse.js score (lower = better match).
+
 ## Troubleshooting
 
 **Server won't start**: Ensure `bun install` has been run in the `mcp/server/` directory. `bun run dev` regenerates metadata automatically before launching.

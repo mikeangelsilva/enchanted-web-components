@@ -102,4 +102,43 @@ describe('fuzzy component lookup smoke', () => {
       expect(lookup.search(query).length).toBeGreaterThanOrEqual(minResults);
     }
   });
+
+  test('search ranks exact short-name match first', () => {
+    // "button" should return enchanted-button before enchanted-toggle-button or enchanted-icon-button
+    const results = lookup.search('button');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-button');
+  });
+
+  test('search ranks exact match over partial match', () => {
+    // "chip" should return enchanted-chip before enchanted-multiple-select-chip
+    const results = lookup.search('chip');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-chip');
+  });
+
+  test('search ranks "menu" correctly', () => {
+    const results = lookup.search('menu');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-menu');
+  });
+
+  test('search ranks "list" correctly', () => {
+    const results = lookup.search('list');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-list');
+  });
+
+  test('search ranks "accordion" correctly', () => {
+    const results = lookup.search('accordion');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-accordion');
+  });
+
+  test('search ranks prefix matches over fuzzy matches', () => {
+    // "data-grid" should match enchanted-data-grid before enchanted-data-grid-generic
+    const results = lookup.search('data-grid');
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results[0].name).toBe('enchanted-data-grid');
+  });
 });

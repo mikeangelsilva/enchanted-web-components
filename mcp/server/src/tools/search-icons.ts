@@ -50,6 +50,18 @@ export function registerSearchIcons(server: McpServer, iconCatalog: IconCatalogO
       const lookup = curatedOnly ? curatedIconsLookup : allIconsLookup;
       const results = lookup.search(trimmed);
 
+      if (results.length === 0) {
+        const scope = curatedOnly ? 'curated icons' : 'icons';
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `No ${scope} found matching "${query}". Try a different search term, or use get_icon_usage without a query to browse all icons.`,
+            },
+          ],
+        };
+      }
+
       return {
         content: [
           {

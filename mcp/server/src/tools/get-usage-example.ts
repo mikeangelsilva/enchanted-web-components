@@ -80,13 +80,50 @@ export function registerGetUsageExample(server: McpServer, metadata: MetadataOut
 
       const importStatement = `import '${PACKAGE_IMPORT_PATH}${component.name}';`;
 
+      // Build type import statements for related enums/interfaces/constants
+      const typeImports: string[] = [];
+      if (component.relatedTypes && component.relatedTypes.length > 0) {
+        // Group by importPath
+        const byPath = new Map<string, string[]>();
+        for (const t of component.relatedTypes) {
+          const names = byPath.get(t.importPath) ?? [];
+          names.push(t.name);
+          byPath.set(t.importPath, names);
+        }
+        for (const [path, names] of byPath) {
+          typeImports.push(`import { ${names.join(', ')} } from '${path}';`);
+        }
+      }
+
+      // Build enum value hints for properties with options
+      const enumHints: string[] = [];
+      for (const prop of component.properties) {
+        if (prop.options && prop.options.length > 0 && prop.enumSource) {
+          enumHints.push(
+            `// ${prop.name}: ${prop.options.map((o: string) => `'${o}'`).join(' | ')}  (from ${prop.enumSource.enumName})`,
+          );
+        } else if (prop.options && prop.options.length > 0) {
+          enumHints.push(
+            `// ${prop.name}: ${prop.options.map((o: string) => `'${o}'`).join(' | ')}`,
+          );
+        }
+      }
+
+      const sections = [
+        '// Import',
+        importStatement,
+        ...(typeImports.length > 0 ? ['', '// Type imports (enums, interfaces, constants)', ...typeImports] : []),
+        ...(enumHints.length > 0 ? ['', '// Property values', ...enumHints] : []),
+        '',
+        `// Usage (${selectedVariant})`,
+        example,
+      ];
+
       return {
         content: [
           {
             type: 'text' as const,
-            text: [`// Import`, importStatement, '', `// Usage (${selectedVariant})`, example].join(
-              '\n',
-            ),
+            text: sections.join('\n'),
           },
         ],
       };
