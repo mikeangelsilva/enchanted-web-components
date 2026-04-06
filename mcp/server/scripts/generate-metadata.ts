@@ -24,6 +24,7 @@ const ICONS_CARBON_PKG_DIR = join(
 const OUTPUT_DIR = join(import.meta.dir, '../src/data');
 const OUTPUT_FILE = join(OUTPUT_DIR, 'components-metadata.json');
 const ICON_CATALOG_FILE = join(OUTPUT_DIR, 'icon-catalog.json');
+const TYPE_INDEX_FILE = join(OUTPUT_DIR, 'type-index.json');
 const CHECKSUM_FILE = join(OUTPUT_DIR, '.metadata-checksum');
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -80,9 +81,18 @@ interface PropertyMeta {
   enumSource?: EnumSourceRef;
 }
 
+interface EventDetailProperty {
+  name: string;
+  type: string;
+  enumSource?: EnumSourceRef;
+}
+
 interface EventMeta {
   name: string;
-  detail: string;
+  detail: EventDetailProperty[];
+  detailRaw?: string;
+  bubbles?: boolean;
+  composed?: boolean;
 }
 
 interface ComponentMeta {
@@ -97,6 +107,7 @@ interface ComponentMeta {
   icons: string[];
   usageExamples: Record<string, string>;
   relatedTypes: RelatedTypeDef[];
+  composedComponents: string[];
 }
 
 interface MetadataOutput {
@@ -121,6 +132,17 @@ interface IconCatalogOutput {
   };
 }
 
+interface TypeIndexEntry {
+  definition: RelatedTypeDef;
+  referencedBy: string[];
+}
+
+interface TypeIndexOutput {
+  generatedAt: string;
+  totalSymbols: number;
+  symbols: Record<string, TypeIndexEntry>;
+}
+
 // ─── Checksum ────────────────────────────────────────────────────────────────
 
 async function collectSourceFiles(): Promise<string[]> {
@@ -133,6 +155,16 @@ async function collectSourceFiles(): Promise<string[]> {
     (f) => f.startsWith('enchanted-') && f.endsWith('.ts'),
   );
   files.push(...componentFiles.map((f) => join(COMPONENTS_DIR, f)));
+
+  // Include files from subdirectories of COMPONENTS_DIR (e.g. contexts/)
+  const componentEntries = await readdir(COMPONENTS_DIR, { withFileTypes: true });
+  for (const entry of componentEntries) {
+    if (entry.isDirectory()) {
+      const subDirPath = join(COMPONENTS_DIR, entry.name);
+      const subFiles = (await readdir(subDirPath)).filter((f) => f.endsWith('.ts'));
+      files.push(...subFiles.map((f) => join(subDirPath, f)));
+    }
+  }
 
   // Include ALL type files (not just cssClassEnums and enchanted-svg-icon)
   if (existsSync(TYPES_DIR)) {
@@ -173,6 +205,8 @@ async function isMetadataFresh(checksum: string): Promise<boolean> {
 // ─── Type File Parsers ───────────────────────────────────────────────────────
 
 const PACKAGE_TYPES_IMPORT = '@hcl-software/enchanted-web-components/types';
+const PACKAGE_COMPONENTS_IMPORT =
+  '@hcl-software/enchanted-web-components/components/atomic-component';
 
 /**
  * Parse all enum definitions from a TypeScript source file.
@@ -223,9 +257,7 @@ function parseEnums(content: string): Array<{ name: string; members: Record<stri
  * - `export type X = Omit<Y, 'z'>`
  * - `export type X = (arg: T) => R` (function types)
  */
-function parseInterfaces(
-  content: string,
-): Array<{
+function parseInterfaces(content: string): Array<{
   name: string;
   properties: InterfaceProp[];
   baseType?: string;
@@ -239,8 +271,7 @@ function parseInterfaces(
   }> = [];
 
   // Match Omit<Base, 'field'> types
-  const omitRegex =
-    /export\s+type\s+(\w+)\s*=\s*Omit<(\w+),\s*['"]([^'"]+)['"]\s*>/g;
+  const omitRegex = /export\s+type\s+(\w+)\s*=\s*Omit<(\w+),\s*['"]([^'"]+)['"]\s*>/g;
   let match;
   while ((match = omitRegex.exec(content)) !== null) {
     results.push({
@@ -253,8 +284,7 @@ function parseInterfaces(
   const omitNames = new Set(results.map((r) => r.name));
 
   // Match function type aliases: export type X = (args) => R
-  const fnTypeRegex =
-    /export\s+type\s+(\w+)\s*=\s*\(([^)]*)\)\s*=>\s*([^;\n]+)/g;
+  const fnTypeRegex = /export\s+type\s+(\w+)\s*=\s*\(([^)]*)\)\s*=>\s*([^;\n]+)/g;
   while ((match = fnTypeRegex.exec(content)) !== null) {
     const name = match[1];
     if (omitNames.has(name)) continue;
@@ -270,8 +300,7 @@ function parseInterfaces(
   );
 
   // Match type = { ... } or interface { ... } with brace-counting
-  const typeOrIfaceRegex =
-    /export\s+(?:type|interface)\s+(\w+)\s*(?:=\s*)?\{/g;
+  const typeOrIfaceRegex = /export\s+(?:type|interface)\s+(\w+)\s*(?:=\s*)?\{/g;
   while ((match = typeOrIfaceRegex.exec(content)) !== null) {
     const name = match[1];
     if (omitNames.has(name) || fnNames.has(name)) continue;
@@ -330,8 +359,7 @@ function parseConstants(
   const results: Array<{ name: string; value: unknown; valueType: string }> = [];
 
   // Array constants: export const X = [1, 2, 3];  or  export const X: Type[] = [...]
-  const arrayRegex =
-    /export\s+const\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\[([^\]]*)\]/g;
+  const arrayRegex = /export\s+const\s+(\w+)(?:\s*:\s*[^=]+)?\s*=\s*\[([^\]]*)\]/g;
   let match;
   while ((match = arrayRegex.exec(content)) !== null) {
     const name = match[1];
@@ -355,15 +383,13 @@ function parseConstants(
   }
 
   // Numeric constants: export const X = 123;
-  const numRegex =
-    /export\s+const\s+(\w+)(?:\s*:\s*number)?\s*=\s*(\d+)\s*;/g;
+  const numRegex = /export\s+const\s+(\w+)(?:\s*:\s*number)?\s*=\s*(\d+)\s*;/g;
   while ((match = numRegex.exec(content)) !== null) {
     results.push({ name: match[1], value: Number(match[2]), valueType: 'number' });
   }
 
   // String constants: export const X = 'value';
-  const strRegex =
-    /export\s+const\s+(\w+)(?:\s*:\s*string)?\s*=\s*['"]([^'"]+)['"]\s*;/g;
+  const strRegex = /export\s+const\s+(\w+)(?:\s*:\s*string)?\s*=\s*['"]([^'"]+)['"]\s*;/g;
   while ((match = strRegex.exec(content)) !== null) {
     const name = match[1];
     // Skip tag names and import paths
@@ -429,7 +455,10 @@ function findEnumSource(
 async function parseAllTypeFiles(): Promise<{
   allEnums: Map<string, { members: Record<string, string>; importPath: string }>;
   enumResolutionMap: Map<string, string>;
-  typeFileData: Map<string, { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }>;
+  typeFileData: Map<
+    string,
+    { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }
+  >;
 }> {
   const allEnums = new Map<string, { members: Record<string, string>; importPath: string }>();
   const typeFileData = new Map<
@@ -483,11 +512,77 @@ async function parseAllTypeFiles(): Promise<{
       valueType: c.valueType,
     }));
 
-    typeFileData.set(baseName, { enums: enumDefs, interfaces: interfaceDefs, constants: constantDefs });
+    typeFileData.set(baseName, {
+      enums: enumDefs,
+      interfaces: interfaceDefs,
+      constants: constantDefs,
+    });
 
     // Register enums globally
     for (const e of parsedEnums) {
       allEnums.set(e.name, { members: e.members, importPath });
+    }
+  }
+
+  // Also scan subdirectories within COMPONENTS_DIR for exported types (e.g. contexts/)
+  if (existsSync(COMPONENTS_DIR)) {
+    const compEntries = await readdir(COMPONENTS_DIR, { withFileTypes: true });
+    for (const entry of compEntries) {
+      if (!entry.isDirectory()) continue;
+      const subDirPath = join(COMPONENTS_DIR, entry.name);
+      const subFiles = (await readdir(subDirPath)).filter((f) => f.endsWith('.ts'));
+      for (const file of subFiles) {
+        const content = await readFile(join(subDirPath, file), 'utf-8');
+        const baseName = file.replace('.ts', '');
+        const importPath = `${PACKAGE_COMPONENTS_IMPORT}/${entry.name}/${baseName}`;
+        const key = `${entry.name}/${baseName}`;
+
+        const parsedEnums = parseEnums(content);
+        const parsedInterfaces = parseInterfaces(content);
+        const parsedConstants = parseConstants(content);
+
+        const enumDefs: EnumDef[] = parsedEnums.map((e) => {
+          const memberCount = Object.keys(e.members).length;
+          const def: EnumDef = {
+            kind: 'enum',
+            name: e.name,
+            importPath,
+            members: e.members,
+          };
+          if (memberCount >= 20) {
+            def.compact = Object.values(e.members).join(', ');
+          }
+          return def;
+        });
+
+        const interfaceDefs: InterfaceDef[] = parsedInterfaces.map((iface) => ({
+          kind: 'interface' as const,
+          name: iface.name,
+          importPath,
+          properties: iface.properties,
+          ...(iface.baseType ? { baseType: iface.baseType } : {}),
+          ...(iface.omittedFields ? { omittedFields: iface.omittedFields } : {}),
+        }));
+
+        const constantDefs: ConstantDef[] = parsedConstants.map((c) => ({
+          kind: 'constant' as const,
+          name: c.name,
+          importPath,
+          value: c.value,
+          valueType: c.valueType,
+        }));
+
+        if (enumDefs.length > 0 || interfaceDefs.length > 0 || constantDefs.length > 0) {
+          typeFileData.set(key, {
+            enums: enumDefs,
+            interfaces: interfaceDefs,
+            constants: constantDefs,
+          });
+          for (const e of parsedEnums) {
+            allEnums.set(e.name, { members: e.members, importPath });
+          }
+        }
+      }
     }
   }
 
@@ -498,10 +593,7 @@ async function parseAllTypeFiles(): Promise<{
 /**
  * Resolve CSS part references (e.g. "BUTTON_PARTS.BUTTON" → "button").
  */
-function resolveCssParts(
-  rawParts: string[],
-  enumMap: Map<string, string>,
-): string[] {
+function resolveCssParts(rawParts: string[], enumMap: Map<string, string>): string[] {
   const resolved: string[] = [];
   for (const part of rawParts) {
     const value = enumMap.get(part);
@@ -524,7 +616,10 @@ function resolveCssParts(
 function buildRelatedTypes(
   componentName: string,
   properties: PropertyMeta[],
-  typeFileData: Map<string, { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }>,
+  typeFileData: Map<
+    string,
+    { enums: EnumDef[]; interfaces: InterfaceDef[]; constants: ConstantDef[] }
+  >,
 ): RelatedTypeDef[] {
   const related: RelatedTypeDef[] = [];
   const addedNames = new Set<string>();
@@ -800,17 +895,98 @@ function extractComponentMeta(content: string, _fileName: string) {
     });
   }
 
-  // Extract events (CustomEvent dispatches)
+  // Extract events (CustomEvent dispatches) with structured detail
   const events: EventMeta[] = [];
-  const eventRegex =
-    /new\s+CustomEvent\s*\(\s*['"]([^'"]+)['"]\s*(?:,\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\})?\s*\)/g;
-  while ((match = eventRegex.exec(content)) !== null) {
-    const name = match[1];
-    if (events.some((e) => e.name === name)) continue;
-    const detailMatch = match[2]?.match(/detail:\s*\{([^}]+)\}/);
+
+  // Use indexOf-based scanning with brace-counting to handle nested detail objects
+  const customEventPattern = /new\s+CustomEvent\s*\(\s*['"]([^'"]+)['"]/g;
+  while ((match = customEventPattern.exec(content)) !== null) {
+    const eventName = match[1];
+    if (events.some((e) => e.name === eventName)) continue;
+
+    // Find the full CustomEvent(...) call using brace-counting from after the event name
+    const afterName = match.index + match[0].length;
+    let optionsRaw = '';
+    let bubbles: boolean | undefined;
+    let composed: boolean | undefined;
+
+    // Check if there's a comma (options object follows)
+    const remaining = content.slice(afterName);
+    const commaMatch = remaining.match(/^\s*,\s*\{/);
+    if (commaMatch) {
+      const optStart = afterName + commaMatch[0].length;
+      let depth = 1;
+      let i = optStart;
+      while (i < content.length && depth > 0) {
+        const ch = content[i];
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        if (depth > 0) i++;
+      }
+      optionsRaw = content.slice(optStart, i);
+
+      // Extract bubbles / composed
+      const bubblesMatch = optionsRaw.match(/bubbles:\s*(true|false)/);
+      if (bubblesMatch) bubbles = bubblesMatch[1] === 'true';
+      const composedMatch = optionsRaw.match(/composed:\s*(true|false)/);
+      if (composedMatch) composed = composedMatch[1] === 'true';
+    }
+
+    // Extract detail object using brace-counting
+    const detailProperties: EventDetailProperty[] = [];
+    let detailRaw: string | undefined;
+
+    const detailStart = optionsRaw.match(/detail:\s*\{/);
+    if (detailStart) {
+      const dStart = detailStart.index! + detailStart[0].length;
+      let depth = 1;
+      let i = dStart;
+      while (i < optionsRaw.length && depth > 0) {
+        if (optionsRaw[i] === '{') depth++;
+        else if (optionsRaw[i] === '}') depth--;
+        if (depth > 0) i++;
+      }
+      detailRaw = optionsRaw.slice(dStart, i).trim();
+
+      // Parse top-level key: value pairs from detail body
+      const detailBody = detailRaw;
+      const propPattern = /(\w+)\s*:\s*([^,\n]+)/g;
+      let dm;
+      while ((dm = propPattern.exec(detailBody)) !== null) {
+        const propName = dm[1];
+        let propValue = dm[2].trim();
+        // Strip trailing comma
+        if (propValue.endsWith(',')) propValue = propValue.slice(0, -1).trim();
+
+        // Infer type from value expression
+        let type: string;
+        if (propValue === 'true' || propValue === 'false') {
+          type = 'boolean';
+        } else if (/^\d+$/.test(propValue)) {
+          type = 'number';
+        } else if (propValue.startsWith("'") || propValue.startsWith('"')) {
+          type = 'string';
+        } else if (propValue.startsWith('this.')) {
+          // Try to infer from property name
+          const srcProp = properties.find((p) => p.name === propValue.replace('this.', ''));
+          type = srcProp?.type ?? 'unknown';
+        } else if (propValue.includes('.')) {
+          // Likely an enum reference like EnchantedInputFieldType.SELECTION
+          type = propValue;
+        } else {
+          type = propValue;
+        }
+
+        detailProperties.push({ name: propName, type });
+      }
+    }
+
     events.push({
-      name,
-      detail: detailMatch?.[1]?.trim() ?? '',
+      name: eventName,
+      detail: detailProperties,
+      ...(detailRaw ? { detailRaw } : {}),
+      ...(bubbles !== undefined ? { bubbles } : {}),
+      ...(composed !== undefined ? { composed } : {}),
     });
   }
 
@@ -819,7 +995,15 @@ function extractComponentMeta(content: string, _fileName: string) {
   while ((match = plainEventRegex.exec(content)) !== null) {
     const name = match[1];
     if (events.some((e) => e.name === name)) continue;
-    events.push({ name, detail: '' });
+    events.push({ name, detail: [] });
+  }
+
+  // Extract composed components (other enchanted-* tags used in templates)
+  const composedComponents: string[] = [];
+  const composedRegex = /<(enchanted-[\w-]+)/g;
+  while ((match = composedRegex.exec(content)) !== null) {
+    const tag = match[1];
+    if (!composedComponents.includes(tag)) composedComponents.push(tag);
   }
 
   // Extract slots by searching for slot elements
@@ -859,7 +1043,7 @@ function extractComponentMeta(content: string, _fileName: string) {
     if (!icons.includes(iconName)) icons.push(iconName);
   }
 
-  return { className, tagConstant, properties, events, slots, cssParts, icons };
+  return { className, tagConstant, properties, events, slots, cssParts, icons, composedComponents };
 }
 
 // ─── Icon Catalog ────────────────────────────────────────────────────────────
@@ -1051,6 +1235,7 @@ async function main() {
       icons: source.icons,
       usageExamples: story?.usageExamples ?? {},
       relatedTypes: [],
+      composedComponents: source.composedComponents,
     });
   }
 
@@ -1090,7 +1275,103 @@ async function main() {
 
     // Build relatedTypes
     comp.relatedTypes = buildRelatedTypes(comp.name, comp.properties, typeFileData);
+
+    // Resolve enum references in event detail properties and auto-include
+    // cross-referenced types in relatedTypes
+    const addedTypeNames = new Set(comp.relatedTypes.map((t) => t.name));
+    for (const event of comp.events) {
+      for (const dp of event.detail) {
+        // Check if type looks like EnumName.MEMBER
+        const dotIdx = dp.type.indexOf('.');
+        if (dotIdx > 0) {
+          const enumName = dp.type.slice(0, dotIdx);
+          const enumData = allEnums.get(enumName);
+          if (enumData) {
+            // Resolve the value
+            const resolved = enumResolutionMap.get(dp.type);
+            if (resolved) {
+              dp.type = resolved;
+            }
+            dp.enumSource = {
+              enumName,
+              importPath: enumData.importPath,
+              members: enumData.members,
+            };
+
+            // Auto-include this enum in relatedTypes if not already there
+            if (!addedTypeNames.has(enumName)) {
+              const memberCount = Object.keys(enumData.members).length;
+              const def: EnumDef = {
+                kind: 'enum',
+                name: enumName,
+                importPath: enumData.importPath,
+                members: enumData.members,
+              };
+              if (memberCount >= 20) {
+                def.compact = Object.values(enumData.members).join(', ');
+              }
+              comp.relatedTypes.push(def);
+              addedTypeNames.add(enumName);
+            }
+          }
+        }
+      }
+    }
   }
+
+  // 5c. Build global type index with back-references
+  const typeIndexSymbols: Record<string, TypeIndexEntry> = {};
+
+  // Seed the index with all parsed type definitions
+  for (const [, data] of typeFileData) {
+    for (const def of [...data.enums, ...data.interfaces, ...data.constants]) {
+      if (!typeIndexSymbols[def.name]) {
+        typeIndexSymbols[def.name] = { definition: def, referencedBy: [] };
+      }
+    }
+  }
+
+  // Build back-references from components
+  for (const comp of components) {
+    for (const rt of comp.relatedTypes) {
+      const entry = typeIndexSymbols[rt.name];
+      if (entry && !entry.referencedBy.includes(comp.name)) {
+        entry.referencedBy.push(comp.name);
+      }
+    }
+    // Also check event detail enum sources
+    for (const event of comp.events) {
+      for (const dp of event.detail) {
+        if (dp.enumSource) {
+          const entry = typeIndexSymbols[dp.enumSource.enumName];
+          if (entry && !entry.referencedBy.includes(comp.name)) {
+            entry.referencedBy.push(comp.name);
+          }
+        }
+      }
+    }
+    // Also check property enum sources
+    for (const prop of comp.properties) {
+      if (prop.enumSource) {
+        const entry = typeIndexSymbols[prop.enumSource.enumName];
+        if (entry && !entry.referencedBy.includes(comp.name)) {
+          entry.referencedBy.push(comp.name);
+        }
+      }
+      // Also link by property type name (e.g. EnchantedDataGridContextType)
+      const baseType = prop.type.replace(/\[\]/g, '').trim();
+      const byType = typeIndexSymbols[baseType];
+      if (byType && !byType.referencedBy.includes(comp.name)) {
+        byType.referencedBy.push(comp.name);
+      }
+    }
+  }
+
+  const typeIndex: TypeIndexOutput = {
+    generatedAt: new Date().toISOString(),
+    totalSymbols: Object.keys(typeIndexSymbols).length,
+    symbols: typeIndexSymbols,
+  };
 
   // 6. Extract icon catalog (separate file)
   const iconCatalog = await extractIconCatalog(components);
@@ -1108,6 +1389,7 @@ async function main() {
   await mkdir(OUTPUT_DIR, { recursive: true });
   await writeFile(OUTPUT_FILE, JSON.stringify(output, null, 2), 'utf-8');
   await writeFile(ICON_CATALOG_FILE, JSON.stringify(iconCatalog, null, 2), 'utf-8');
+  await writeFile(TYPE_INDEX_FILE, JSON.stringify(typeIndex, null, 2), 'utf-8');
   await writeFile(CHECKSUM_FILE, checksum, 'utf-8');
 
   console.log(`✓ Generated metadata for ${components.length} components`);
@@ -1116,6 +1398,8 @@ async function main() {
     `✓ Generated icon catalog with ${iconCatalog.totalIcons} icons (${iconCatalog.curatedCount} curated)`,
   );
   console.log(`  → ${ICON_CATALOG_FILE}`);
+  console.log(`✓ Generated type index with ${typeIndex.totalSymbols} symbols`);
+  console.log(`  → ${TYPE_INDEX_FILE}`);
   console.log(`  → Checksum: ${checksum.slice(0, 12)}...`);
 }
 

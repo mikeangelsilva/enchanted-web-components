@@ -124,7 +124,13 @@ function buildPromptText(
     ),
     '',
     component.events.length > 0 ? '## Events' : '',
-    ...component.events.map((e) => `- **${e.name}**${e.detail ? `: \`{ ${e.detail} }\`` : ''}`),
+    ...component.events.map((e) => {
+      const detailStr =
+        e.detail && e.detail.length > 0
+          ? `: \`{ ${e.detail.map((d) => `${d.name}: ${d.type}`).join(', ')} }\``
+          : '';
+      return `- **${e.name}**${detailStr}`;
+    }),
     '',
     component.slots.length > 0 ? '## Slots' : '',
     ...component.slots.map((s) => `- \`${s}\``),

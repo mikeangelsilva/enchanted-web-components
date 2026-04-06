@@ -10,15 +10,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { join } from 'node:path';
 
 import { SERVER_NAME } from './constants';
-import { loadMetadata, loadIconCatalog } from './utils/metadata-loader';
+import { loadMetadata, loadIconCatalog, loadTypeIndex } from './utils/metadata-loader';
 
 // Tools
 import { registerListComponents } from './tools/list-components';
 import { registerGetComponent } from './tools/get-component';
 import { registerSearchComponents } from './tools/search-components';
-import { registerGetUsageExample } from './tools/get-usage-example';
-import { registerGetIconUsage } from './tools/get-icon-usage';
 import { registerSearchIcons } from './tools/search-icons';
+import { registerGetTypeDefinition } from './tools/get-type-definition';
 
 // Resources
 import { registerResources } from './resources/component-metadata';
@@ -30,11 +29,15 @@ import { registerUseComponentPrompt } from './prompts/use-component';
 export type {
   PropertyMeta,
   EventMeta,
+  EventDetailProperty,
   ComponentMeta,
   MetadataOutput,
   IconCatalogOutput,
+  TypeIndexOutput,
+  TypeIndexEntry,
   FuzzyComponentLookup,
   FuzzyIconLookup,
+  FuzzyTypeLookup,
 } from './types';
 
 // ─── Main ────────────────────────────────────────────────────────────────────
@@ -43,6 +46,7 @@ async function main(): Promise<void> {
   const dataDir = join(import.meta.dir, 'data');
   const metadata = await loadMetadata(dataDir);
   const iconCatalog = await loadIconCatalog(dataDir);
+  const typeIndex = await loadTypeIndex(dataDir);
 
   const server = new McpServer(
     {
@@ -62,9 +66,8 @@ async function main(): Promise<void> {
   registerListComponents(server, metadata);
   registerGetComponent(server, metadata);
   registerSearchComponents(server, metadata);
-  registerGetUsageExample(server, metadata);
-  registerGetIconUsage(server, iconCatalog);
   registerSearchIcons(server, iconCatalog);
+  registerGetTypeDefinition(server, typeIndex);
 
   // Register resources
   registerResources(server, metadata);

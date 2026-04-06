@@ -73,20 +73,21 @@ mcp/server/
       use-component.ts              # use_component MCP prompt
     tools/
       list-components.ts            # list_components tool
-      get-component.ts              # get_component tool
+      get-component.ts              # get_component tool (includes usage examples)
       search-components.ts          # search_components tool
-      get-usage-example.ts          # get_usage_example tool
-      get-icon-usage.ts             # get_icon_usage tool
-      search-icons.ts               # search_icons tool
+      search-icons.ts               # search_icons tool (includes catalog browsing)
+      get-type-definition.ts        # get_type_definition tool
     resources/
       component-metadata.ts         # MCP resources (enchanted://components, enchanted://component/{name})
     utils/
       fuzzy-component-lookup.ts     # Component name resolution (find / suggest / search)
       fuzzy-icon-lookup.ts          # Icon search with ranked fuzzy matching
-      metadata-loader.ts            # Loads components-metadata.json and icon-catalog.json
+      fuzzy-type-lookup.ts          # Type symbol search with fuzzy matching
+      metadata-loader.ts            # Loads components-metadata.json, icon-catalog.json, type-index.json
     data/
       components-metadata.json      # Generated component metadata (gitignored)
       icon-catalog.json             # Generated icon catalog (gitignored)
+      type-index.json               # Generated global type index (gitignored)
   tests/
     fuzzy-component-lookup.test.ts  # Smoke tests for component fuzzy matching
     fuzzy-icon-lookup.test.ts       # Smoke tests for icon fuzzy matching
@@ -108,12 +109,11 @@ Generated directories such as `src/data/`, `dist/`, and `dist-node/` can be remo
 
 | Tool | Description | Input |
 |------|-------------|-------|
-| `list_components` | List all components with tag names and categories | None |
-| `get_component` | Get full component details (properties, events, slots, CSS parts, icons, usage) | `name: string` |
-| `search_components` | Search components by name, description, properties, or category | `query: string`, `category?: string` |
-| `get_usage_example` | Get HTML usage examples for a component | `name: string`, `variant?: "basic" \| "allStates"` |
-| `get_icon_usage` | Get icon catalog and usage patterns | `query?: string` |
-| `search_icons` | Search icons by name with fuzzy matching and typo tolerance | `query: string`, `curatedOnly?: boolean` |
+| `list_components` | List all Enchanted Web Components with tag name, category, property count, and event count for quick discovery | None |
+| `get_component` | Get full details for a specific component including properties, structured events with detail payloads, slots, CSS parts, icons, composed child components, related types, and usage examples with imports and enum hints | `name: string`, `includeUsage?: boolean` (default `true`), `variant?: "basic" \| "allStates"` |
+| `search_components` | Search components by name, description, category, properties, events, slots, and related type names using fuzzy matching | `query: string`, `category?: string` |
+| `search_icons` | Search or browse Enchanted icons. With a query, returns fuzzy-matched icon names with usage patterns. Without a query, returns the full icon catalog, curated icons, usage patterns, and component-to-icon mappings | `query?: string`, `curatedOnly?: boolean` |
+| `get_type_definition` | Get the full definition for an Enchanted type, enum, interface, or constant including import path, members or properties, and the components that reference it | `name: string`, `kind?: "enum" \| "interface" \| "constant" \| "any"` |
 
 ## Available Resources
 
@@ -201,13 +201,13 @@ bun run /absolute/path/to/enchanted-web-components/mcp/server/dist/index.js
 
 ## Icon Metadata
 
-The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 domain-specific icons) and per-component icon mappings showing which icons each component imports. The `get_icon_usage` tool returns:
+The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 domain-specific icons) and per-component icon mappings showing which icons each component imports. The `search_icons` tool returns:
 
 - **Import pattern**: `import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>'`
 - **Render pattern**: `<icon-<icon-name>></icon-<icon-name>>`
 - **SVG icon pattern**: `<enchanted-svg-icon .icon=${html\`<icon-name></icon-name>\`}></enchanted-svg-icon>`
 - **Curated icon list**: Filterable by name
-- **Component icon mappings**: Which icons each component uses
+- **Component icon mappings**: Which icons each component uses (returned when no query is provided)
 
 ## Type & Enum Resolution
 
@@ -229,12 +229,20 @@ Each entry in `relatedTypes` is one of:
 
 ### Usage Example Output
 
-The `get_usage_example` tool now returns:
+The `get_component` tool (with `includeUsage: true`, the default) returns:
 
 1. Component import statement
 2. Type import statements for related enums/interfaces/constants
 3. Property value hints showing allowed values and their source enums
 4. HTML usage example
+
+### Type Index
+
+The `get_type_definition` tool returns structured definitions for enums, interfaces, and constants:
+
+- **Exact match**: Returns full definition + list of components that reference the symbol
+- **No match**: Returns fuzzy suggestions for similar symbol names
+- **Kind filter**: Optionally narrow results to `"enum"`, `"interface"`, or `"constant"`
 
 ## Search Ranking
 

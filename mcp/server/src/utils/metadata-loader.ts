@@ -13,7 +13,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { MetadataOutput, IconCatalogOutput } from '../types';
+import type { MetadataOutput, IconCatalogOutput, TypeIndexOutput } from '../types';
 
 /**
  * Load and parse `components-metadata.json`.
@@ -50,5 +50,23 @@ export async function loadIconCatalog(dataDir: string): Promise<IconCatalogOutpu
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`Failed to load icon catalog from "${filePath}": ${message}`, { cause: error });
+  }
+}
+
+/**
+ * Load and parse `type-index.json`.
+ *
+ * @param dataDir - Absolute path to the `data/` directory.
+ * @throws {Error} If the file cannot be read or contains invalid JSON.
+ * @returns Parsed global type index.
+ */
+export async function loadTypeIndex(dataDir: string): Promise<TypeIndexOutput> {
+  const filePath = join(dataDir, 'type-index.json');
+  try {
+    const content = await readFile(filePath, 'utf-8');
+    return JSON.parse(content) as TypeIndexOutput;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Failed to load type index from "${filePath}": ${message}`, { cause: error });
   }
 }

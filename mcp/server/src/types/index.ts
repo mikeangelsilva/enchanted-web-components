@@ -5,8 +5,6 @@
  * are defined here to avoid circular imports and centralise contracts.
  */
 
-// ─── Component Metadata ──────────────────────────────────────────────────────
-
 // ─── Related Type Definitions ────────────────────────────────────────────────
 
 /** A single property within an interface or type alias. */
@@ -99,12 +97,28 @@ export interface PropertyMeta {
   enumSource?: EnumSourceRef;
 }
 
+/** A single property within a CustomEvent detail payload. */
+export interface EventDetailProperty {
+  /** Property name inside the detail object. */
+  name: string;
+  /** TypeScript type string for this property. */
+  type: string;
+  /** Reference to the source enum when the value is an enum member. */
+  enumSource?: EnumSourceRef;
+}
+
 /** Metadata for a component event. */
 export interface EventMeta {
   /** Event name, e.g. `"click"` or `"enchanted-change"`. */
   name: string;
-  /** TypeScript type of the event detail payload. */
-  detail: string;
+  /** Structured detail properties extracted from the CustomEvent detail object. */
+  detail: EventDetailProperty[];
+  /** Raw detail string for debugging / fallback. */
+  detailRaw?: string;
+  /** Whether the event bubbles. */
+  bubbles?: boolean;
+  /** Whether the event is composed (crosses shadow DOM boundary). */
+  composed?: boolean;
 }
 
 /** Full metadata record for a single Enchanted Web Component. */
@@ -131,6 +145,8 @@ export interface ComponentMeta {
   usageExamples: Record<string, string>;
   /** Related type definitions (enums, interfaces, constants) extracted from the component's type file. */
   relatedTypes: RelatedTypeDef[];
+  /** Other Enchanted components used in this component's template. */
+  composedComponents: string[];
 }
 
 /** Top-level shape of `components-metadata.json`. */
@@ -209,4 +225,51 @@ export interface FuzzyIconLookup {
    * @returns Ranked array of matching icon names.
    */
   search(query: string): string[];
+}
+
+// ─── Type Index ──────────────────────────────────────────────────────────────
+
+/** A single entry in the global type index, augmented with back-references. */
+export interface TypeIndexEntry {
+  /** The underlying type definition. */
+  definition: RelatedTypeDef;
+  /** Components that reference this type (in properties, events, or relatedTypes). */
+  referencedBy: string[];
+}
+
+/** Top-level shape of `type-index.json`. */
+export interface TypeIndexOutput {
+  /** ISO-8601 timestamp when the index was generated. */
+  generatedAt: string;
+  /** Total number of indexed symbols. */
+  totalSymbols: number;
+  /** All indexed symbols keyed by name. */
+  symbols: Record<string, TypeIndexEntry>;
+}
+
+/** Interface returned by {@link createFuzzyTypeLookup}. */
+export interface FuzzyTypeLookup {
+  /**
+   * Find a single type by exact or fuzzy name match.
+   *
+   * @param name - Type / enum / interface / constant name.
+   * @returns The matching entry, or `undefined` if nothing relevant is found.
+   */
+  find(name: string): TypeIndexEntry | undefined;
+
+  /**
+   * Return up to {@link max} name suggestions for a potentially misspelled query.
+   *
+   * @param name - User-supplied type name.
+   * @param max  - Maximum number of suggestions (default `5`).
+   */
+  suggest(name: string, max?: number): string[];
+
+  /**
+   * Broad fuzzy search across type names.
+   *
+   * @param query - Free-text search query.
+   * @param kind  - Optional kind filter.
+   */
+  search(query: string, kind?: string): TypeIndexEntry[];
 }
