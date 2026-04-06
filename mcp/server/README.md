@@ -77,6 +77,7 @@ mcp/server/
       search-components.ts          # search_components tool
       search-icons.ts               # search_icons tool (includes catalog browsing & tag resolution)
       validate-icon-usage.ts        # validate_icon_usage tool (icon tag name validation)
+      get-icon-svg.ts               # get_icon_svg tool (SVG extraction & data URIs)
       get-type-definition.ts        # get_type_definition tool
     resources/
       component-metadata.ts         # MCP resources (enchanted://components, enchanted://component/{name})
@@ -115,6 +116,7 @@ Generated directories such as `src/data/`, `dist/`, and `dist-node/` can be remo
 | `search_components` | Search components by name, description, category, properties, events, slots, and related type names using fuzzy matching | `query: string`, `category?: string` |
 | `search_icons` | Search or browse Enchanted icons with resolved tag names. Returns fuzzy-matched icon names, registered custom element tag names, and usage patterns. Each result includes the correct tag name for rendering | `query?: string`, `curatedOnly?: boolean` |
 | `validate_icon_usage` | Validate an icon custom element tag name against the registered icon catalog. Returns whether the tag is valid and suggests corrections for invalid tags | `tagName: string` |
+| `get_icon_svg` | Extract raw SVG markup from an icon and return it as a string and base64 data URI. Essential for components that require string URLs for icons (data-grid actions, avatar iconUrl, link imgurl) | `name: string`, `fill?: string`, `size?: number` |
 | `get_type_definition` | Get the full definition for an Enchanted type, enum, interface, or constant including import path, members or properties, and the components that reference it | `name: string`, `kind?: "enum" \| "interface" \| "constant" \| "any"` |
 
 ## Available Resources
@@ -275,6 +277,47 @@ The `usagePattern` field is retained for backward compatibility but now includes
 - **Render pattern**: Use `iconTagMap` to resolve the correct tag — do NOT use the directory name directly
 - **SVG icon pattern**: `<enchanted-svg-icon .icon=${html\`<resolved-tag></resolved-tag>\`}></enchanted-svg-icon>`
 
+### SVG Extraction & Data URIs (`get_icon_svg`)
+
+Some components require **string URLs** for icons (not `TemplateResult`). The `get_icon_svg` tool extracts SVG markup from the Carbon icon descriptors and returns ready-to-use data URIs.
+
+**When to use `get_icon_svg`:**
+
+- `enchanted-data-grid-generic` → `actions[].icon` is a string URL
+- `enchanted-avatar` → `iconUrl` is a string URL
+- `enchanted-link` → `imgurl` is a string URL
+- `enchanted-button` / `enchanted-icon-button` → `imgurl` is a string URL (prefer `.icon` TemplateResult instead)
+
+**Example:**
+
+```
+# Call get_icon_svg({ name: "edit" })
+# Returns:
+{
+  "icon": { "name": "edit", "tagName": "icon-edit" },
+  "svg": { "raw": "<svg ...>...</svg>", "blackFill": "<svg ... fill='#000000'>...</svg>" },
+  "dataUri": { "blackFill": "data:image/svg+xml;base64,..." },
+  "usage": { ... }
+}
+```
+
+### CSS Filter Recoloring for `<img>` Icons
+
+When a component renders `imgurl` as `<img src="...">`, the SVG has no CSS cascade — `currentColor` always resolves to black. Some components apply CSS filters to recolor the image:
+
+| Component | CSS Filter Applied | Recommended SVG Fill |
+|-----------|-------------------|---------------------|
+| `enchanted-button` | Yes — converts black to themed blue | `#000000` (black) |
+| `enchanted-icon-button` | Yes — delegates to button | `#000000` (black) |
+| `enchanted-data-grid-generic` | Yes — renders via icon-button | `#000000` (black) |
+| `enchanted-avatar` | No filter | `#161616` (explicit color) |
+| `enchanted-link` | No filter | `#161616` (explicit color) |
+
+The button's CSS filter: `filter: invert(49%) sepia(85%) saturate(7510%) hue-rotate(219deg) brightness(87%) contrast(97%)` — this converts black SVGs to the themed blue color.
+
+For components **with** CSS filter: use `get_icon_svg({ name: "edit" })` → use `dataUri.blackFill`.
+For components **without** CSS filter: use `get_icon_svg({ name: "edit", fill: "#0550DC" })` → use `dataUri.customFill`.
+
 ### Component Icon Usage Guide
 
 The `componentIconGuide` provides per-component instructions for how icons should be rendered, sized, and colored. This prevents common issues where icons are too large, use wrong colors, or don't appear at all.
@@ -289,19 +332,24 @@ Each guide entry includes:
 | `colorHandling` | How icon color is managed |
 | `notes` | Critical usage notes and common pitfalls |
 | `example` | Correct usage code snippet |
+| `imgUrlRendering` | How string-URL properties are rendered (`img-tag`, CSS filter info, recommended fill) |
 
 **Components covered:**
 
 | Component | Auto-Sizes | Icon Type | Default Size | Key Notes |
 |-----------|-----------|-----------|-------------|-----------|
 | `enchanted-textfield` | No | `TemplateResult` | 16px | MUST set `size="16"` on icon element |
-| `enchanted-button` | Yes | `TemplateResult` | varies by button size | Do NOT set size/color on icon — button handles it |
-| `enchanted-icon-button` | Yes | `TemplateResult` | varies by button size | Same as button — auto-sizes via CSS parts |
-| `enchanted-data-grid-generic` | Yes | `string` (URL) | 16px | Action `icon` is a URL string, NOT a template |
+| `enchanted-button` | Yes | `TemplateResult` / `string` | varies by size | Prefer `.icon`; `.imgurl` uses CSS filter |
+| `enchanted-icon-button` | Yes | `TemplateResult` / `string` | varies by size | Same as button; delegates to button |
+| `enchanted-data-grid-generic` | Yes | `string` (URL) | 16px | **MUST use data URI or URL** — use `get_icon_svg` |
 | `enchanted-svg-icon` | No | `TemplateResult` | 32px default | MUST set `size` property explicitly |
-| `enchanted-select` | No | `TemplateResult` | 16px | Set size on icon element explicitly |
-| `enchanted-datepicker` | No | `TemplateResult` | 16px | Set size on icon element explicitly |
-| `enchanted-chip` | Yes | `TemplateResult` | 16px | Auto-sizes — do not set size explicitly |
+| `enchanted-avatar` | Yes | `string` / `TemplateResult` | 16px | 3 variants: iconUrl, iconTemplate, imgUrl |
+| `enchanted-chip` | Yes | `TemplateResult` | 16px | Auto-sizes via avatar; set `showAvatar=true` |
+| `enchanted-fab` | No | `TemplateResult` | 24px | Set `size="24"` on icon element |
+| `enchanted-link` | No | `string` (URL) | 16px | No CSS filter — use explicit fill color |
+| `enchanted-item-type-avatar` | Yes | `string` (enum) | 16px | Hardcoded icon mapping — just set `itemType` |
+
+**Not included**: `enchanted-select` and `enchanted-datepicker` have only hardcoded icons with no user-customizable icon properties.
 
 The guide is included in both `search_icons` and `get_component` responses.
 

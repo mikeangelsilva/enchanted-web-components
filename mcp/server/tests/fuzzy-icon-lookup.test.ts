@@ -173,10 +173,21 @@ describe('component icon guide', () => {
       'enchanted-icon-button',
       'enchanted-data-grid-generic',
       'enchanted-svg-icon',
+      'enchanted-avatar',
+      'enchanted-chip',
+      'enchanted-fab',
+      'enchanted-link',
+      'enchanted-item-type-avatar',
     ];
     for (const comp of expectedComponents) {
       expect(iconCatalog.componentIconGuide[comp]).toBeDefined();
     }
+  });
+
+  test('does not include components without user-customizable icon properties', () => {
+    // enchanted-select and enchanted-datepicker have only hardcoded icons
+    expect(iconCatalog.componentIconGuide['enchanted-select']).toBeUndefined();
+    expect(iconCatalog.componentIconGuide['enchanted-datepicker']).toBeUndefined();
   });
 
   test('textfield guide specifies no auto-sizing and size 16', () => {
@@ -199,6 +210,53 @@ describe('component icon guide', () => {
     expect(guide.notes).toContain('NOT TemplateResult');
   });
 
+  test('data-grid guide explains get_icon_svg usage', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-data-grid-generic'];
+    expect(guide.notes).toContain('get_icon_svg');
+    expect(guide.notes).toContain('dataUri.blackFill');
+    expect(guide.notes).toContain('currentColor');
+  });
+
+  test('components with imgurl have imgUrlRendering metadata', () => {
+    const componentsWithImgUrl = [
+      'enchanted-button',
+      'enchanted-icon-button',
+      'enchanted-data-grid-generic',
+      'enchanted-avatar',
+      'enchanted-link',
+    ];
+    for (const comp of componentsWithImgUrl) {
+      const guide = iconCatalog.componentIconGuide[comp];
+      expect(guide.imgUrlRendering).toBeDefined();
+      expect(guide.imgUrlRendering!.mechanism).toBe('img-tag');
+      expect(typeof guide.imgUrlRendering!.cssFilterApplied).toBe('boolean');
+      expect(guide.imgUrlRendering!.currentColorWorks).toBe(false);
+      expect(guide.imgUrlRendering!.recommendedSvgFill).toBeDefined();
+    }
+  });
+
+  test('button/icon-button/data-grid have CSS filter recoloring', () => {
+    const cssFilterComponents = [
+      'enchanted-button',
+      'enchanted-icon-button',
+      'enchanted-data-grid-generic',
+    ];
+    for (const comp of cssFilterComponents) {
+      const guide = iconCatalog.componentIconGuide[comp];
+      expect(guide.imgUrlRendering!.cssFilterApplied).toBe(true);
+      expect(guide.imgUrlRendering!.recommendedSvgFill).toBe('#000000');
+    }
+  });
+
+  test('avatar/link do NOT have CSS filter recoloring', () => {
+    const noCssFilterComponents = ['enchanted-avatar', 'enchanted-link'];
+    for (const comp of noCssFilterComponents) {
+      const guide = iconCatalog.componentIconGuide[comp];
+      expect(guide.imgUrlRendering!.cssFilterApplied).toBe(false);
+      expect(guide.imgUrlRendering!.recommendedSvgFill).not.toBe('#000000');
+    }
+  });
+
   test('each guide entry has required fields', () => {
     for (const [name, guide] of Object.entries(iconCatalog.componentIconGuide)) {
       expect(guide.component).toBe(name);
@@ -209,5 +267,20 @@ describe('component icon guide', () => {
       expect(guide.notes).toBeDefined();
       expect(guide.example).toBeDefined();
     }
+  });
+
+  test('avatar guide has three icon properties', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-avatar'];
+    expect(guide.iconProperties.length).toBe(3);
+    const names = guide.iconProperties.map((p: { name: string }) => p.name);
+    expect(names).toContain('iconUrl');
+    expect(names).toContain('iconTemplate');
+    expect(names).toContain('imgUrl');
+  });
+
+  test('item-type-avatar guide documents itemType mapping', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-item-type-avatar'];
+    expect(guide.notes).toContain('ICON_ITEM_TYPE');
+    expect(guide.iconProperties.some((p: { name: string }) => p.name === 'itemType')).toBe(true);
   });
 });

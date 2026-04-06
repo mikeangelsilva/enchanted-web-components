@@ -143,6 +143,14 @@ interface ComponentIconProperty {
   description: string;
 }
 
+interface ImgUrlRendering {
+  mechanism: 'img-tag' | 'css-mask' | 'css-background';
+  cssFilterApplied: boolean;
+  cssFilterDescription?: string;
+  currentColorWorks: boolean;
+  recommendedSvgFill: string;
+}
+
 interface ComponentIconContext {
   component: string;
   iconProperties: ComponentIconProperty[];
@@ -151,6 +159,7 @@ interface ComponentIconContext {
   colorHandling: string;
   notes: string;
   example: string;
+  imgUrlRendering?: ImgUrlRendering;
 }
 
 interface TypeIndexEntry {
@@ -1077,7 +1086,27 @@ function extractComponentMeta(content: string, _fileName: string) {
  * sizes, color handling, and correct usage examples.
  */
 function buildComponentIconGuide(): Record<string, ComponentIconContext> {
+  // ── Shared imgUrlRendering presets ──────────────────────────────────────
+  const IMG_WITH_CSS_FILTER: ImgUrlRendering = {
+    mechanism: 'img-tag',
+    cssFilterApplied: true,
+    cssFilterDescription:
+      'Button SCSS applies CSS filter (invert(49%) sepia(85%) saturate(7510%) hue-rotate(219deg) ' +
+      'brightness(87%) contrast(97%)) to <img> elements, converting black (#000000) SVGs to the ' +
+      'themed blue color. Disabled state applies a separate desaturation filter.',
+    currentColorWorks: false,
+    recommendedSvgFill: '#000000',
+  };
+
+  const IMG_WITHOUT_CSS_FILTER: ImgUrlRendering = {
+    mechanism: 'img-tag',
+    cssFilterApplied: false,
+    currentColorWorks: false,
+    recommendedSvgFill: '#161616',
+  };
+
   return {
+    // ── enchanted-textfield ──────────────────────────────────────────────
     'enchanted-textfield': {
       component: 'enchanted-textfield',
       iconProperties: [
@@ -1107,67 +1136,108 @@ function buildComponentIconGuide(): Record<string, ComponentIconContext> {
         '  .clearIcon=${html`<icon-close size="16" color="currentColor"></icon-close>`}\n' +
         '></enchanted-textfield>',
     },
+
+    // ── enchanted-button ─────────────────────────────────────────────────
     'enchanted-button': {
       component: 'enchanted-button',
       iconProperties: [
         {
           name: 'icon',
           type: 'TemplateResult',
-          description: 'Icon element passed as html template literal via .icon property.',
+          description: 'Icon element passed as html template literal via .icon property. Preferred approach — auto-sized and auto-colored by the button.',
         },
         {
           name: 'imgurl',
           type: 'string',
-          description: 'Alternative to icon: URL string for an image.',
+          description:
+            'Alternative to icon: URL string for an image. Rendered as <img src="..."> ' +
+            'with CSS filter that converts black SVGs to themed blue. Use get_icon_svg tool ' +
+            'to generate a data URI for this property.',
         },
       ],
       autoSizes: true,
       recommendedSizes: { small: 16, medium: 20, fab: 24 },
       colorHandling:
-        'Button auto-applies icon color via CSS parts. Enchanted icons inherit color from the button variant styling. ' +
-        'Do NOT set color on the icon element — the button handles it.',
+        'For .icon (TemplateResult): Button auto-applies color via --icon-theme-color CSS variable. ' +
+        'Do NOT set color on the icon element. ' +
+        'For imgurl (string): Button applies CSS filter to <img> that converts black SVGs to blue. ' +
+        'Use SVGs with fill="#000000".',
       notes:
         'Button auto-sizes icons via CSS --icon-theme-size variable applied through CSS parts. ' +
         'Pass the icon WITHOUT a size attribute — the button sets the correct size based on its own size property. ' +
-        'Use .icon property with html template, or .imgurl for image URLs. ' +
+        'For imgurl: the button renders <img src="..."> and applies CSS filter to recolor. ' +
+        'Use black (#000000) fill in SVG data URIs — the CSS filter converts black to themed blue. ' +
+        'Do NOT use fill="currentColor" — currentColor in <img> tags resolves to black (no CSS cascade), ' +
+        'which visually works but is semantically incorrect. ' +
         'Set endicon=true to position icon after button text.',
       example:
+        '// Option 1: TemplateResult icon (preferred)\n' +
         '<enchanted-button\n' +
         '  buttontext="Add User"\n' +
         '  variant="contained"\n' +
         '  .icon=${html`<icon-add></icon-add>`}\n' +
+        '></enchanted-button>\n' +
+        '\n' +
+        '// Option 2: imgurl with SVG data URI\n' +
+        '// Use get_icon_svg tool to generate the data URI:\n' +
+        '//   get_icon_svg({ name: "add" })\n' +
+        '// Then use the returned dataUri.blackFill value:\n' +
+        '<enchanted-button\n' +
+        '  buttontext="Add User"\n' +
+        '  variant="contained"\n' +
+        '  imgurl="${addIconDataUri}"\n' +
         '></enchanted-button>',
+      imgUrlRendering: IMG_WITH_CSS_FILTER,
     },
+
+    // ── enchanted-icon-button ────────────────────────────────────────────
     'enchanted-icon-button': {
       component: 'enchanted-icon-button',
       iconProperties: [
         {
           name: 'icon',
           type: 'TemplateResult',
-          description: 'Icon element passed as html template literal via .icon property.',
+          description: 'Icon element passed as html template literal via .icon property. Preferred approach.',
         },
         {
           name: 'imgurl',
           type: 'string',
-          description: 'Alternative to icon: URL string for an image.',
+          description:
+            'Alternative to icon: URL string for an image. Delegates to enchanted-button ' +
+            'which renders <img> with CSS filter recoloring.',
         },
       ],
       autoSizes: true,
       recommendedSizes: { small: 16, medium: 20, fab: 24 },
       colorHandling:
-        'Delegates to enchanted-button. Icon color is controlled by button CSS parts. ' +
-        'Do NOT set color on the icon element.',
+        'Delegates to enchanted-button. For .icon: auto-colored via --icon-theme-color. ' +
+        'For imgurl: CSS filter converts black SVGs to themed color. ' +
+        'Icon-button SCSS also sets --icon-theme-color for contained/inverse variants ' +
+        'and updates it on hover/active states.',
       notes:
         'Wraps enchanted-button. Auto-sizes icons based on the size property (small/medium/fab). ' +
-        'Pass the icon WITHOUT size or color attributes — the component handles sizing and coloring automatically. ' +
+        'Pass the icon WITHOUT size or color attributes — the component handles sizing and coloring. ' +
+        'For imgurl: use black (#000000) fill in SVG data URIs. ' +
         'Always set ariaLabel for accessibility.',
       example:
+        '// Option 1: TemplateResult icon (preferred)\n' +
         '<enchanted-icon-button\n' +
         '  size="small"\n' +
         '  .icon=${html`<icon-edit></icon-edit>`}\n' +
         '  ariaLabel="Edit"\n' +
+        '></enchanted-icon-button>\n' +
+        '\n' +
+        '// Option 2: imgurl with data URI\n' +
+        '// Use get_icon_svg tool: get_icon_svg({ name: "edit" })\n' +
+        '<enchanted-icon-button\n' +
+        '  size="small"\n' +
+        '  imgurl="${editIconDataUri}"\n' +
+        '  ariaLabel="Edit"\n' +
         '></enchanted-icon-button>',
+      imgUrlRendering: IMG_WITH_CSS_FILTER,
     },
+
+    // ── enchanted-data-grid-generic ──────────────────────────────────────
     'enchanted-data-grid-generic': {
       component: 'enchanted-data-grid-generic',
       iconProperties: [
@@ -1175,37 +1245,60 @@ function buildComponentIconGuide(): Record<string, ComponentIconContext> {
           name: 'actions[].icon',
           type: 'string',
           description:
-            'URL string for the action icon image. This is a string URL passed to enchanted-icon-button\'s imgurl property. ' +
-            'It is NOT a TemplateResult or icon tag name.',
+            'URL string for the action icon image. Passed to enchanted-icon-button\'s imgurl property ' +
+            'internally. This is a string URL — NOT a TemplateResult or icon tag name. ' +
+            'Use the get_icon_svg tool to generate a base64 data URI for this property.',
         },
       ],
       autoSizes: true,
       recommendedSizes: { actionIcon: 16 },
-      colorHandling: 'Action icon colors are handled by the icon-button CSS parts.',
+      colorHandling:
+        'Action icons are rendered via enchanted-icon-button, which delegates to enchanted-button. ' +
+        'The button SCSS applies a CSS filter to <img> elements that converts black (#000000) SVGs ' +
+        'to the themed blue color automatically. Use SVGs with fill="#000000".',
       notes:
         'CRITICAL: The Action type\'s icon property is typed as string (URL), NOT TemplateResult. ' +
-        'The data grid passes it as imgurl to enchanted-icon-button internally. ' +
         'You CANNOT use html template literals or icon tag names like "icon-edit" as the icon value. ' +
-        'You must provide an actual image URL (SVG, PNG, etc.) or use a custom column renderer. ' +
-        'If you need to use enchanted icon web components in grid actions, use a custom renderCell function ' +
-        'that returns html with enchanted-icon-button and .icon property instead.',
+        'You MUST provide an actual image URL or data URI.\n' +
+        '\n' +
+        'HOW TO GET ICON DATA URIs:\n' +
+        '1. Use the get_icon_svg tool: get_icon_svg({ name: "edit" })\n' +
+        '2. The tool returns a dataUri.blackFill value ready to use as actions[].icon\n' +
+        '3. Use fill="#000000" (black) — the CSS filter converts it to themed blue\n' +
+        '\n' +
+        'WHY currentColor DOES NOT WORK:\n' +
+        'The icon is rendered as <img src="...">. In <img> tags, the SVG has no CSS cascade — ' +
+        'currentColor always resolves to black. Using fill="currentColor" produces the same ' +
+        'visual as fill="#000000" but is semantically incorrect.\n' +
+        '\n' +
+        'ALTERNATIVE: For full control, create SVG files in your public/ directory with ' +
+        'fill="#000000" and reference them as "/icons/edit.svg".',
       example:
-        '// Option 1: Using image URL (simple but requires hosted icon files)\n' +
-        'const columns = [{\n' +
+        '// Step 1: Get data URIs using get_icon_svg tool\n' +
+        '//   get_icon_svg({ name: "edit" })   → editDataUri\n' +
+        '//   get_icon_svg({ name: "trash-can" }) → deleteDataUri\n' +
+        '\n' +
+        '// Step 2: Use in column definition\n' +
+        'const columns: EnchantedDataGridColDef[] = [{\n' +
         '  field: "actions",\n' +
         '  headerName: "Actions",\n' +
-        '  actions: [{\n' +
-        '    text: "Edit",\n' +
-        '    icon: "/assets/icons/edit.svg",\n' +
-        '    click: (evt, { data }) => handleEdit(data)\n' +
-        '  }]\n' +
-        '}];\n' +
-        '\n' +
-        '// Option 2: Using custom renderCell with enchanted icons (recommended)\n' +
-        '// Import the icon: import \'@hcl-software/enchanted-icons-web-component/dist/carbon/es/edit\';\n' +
-        '// Use renderCell on the column to render enchanted-icon-button with .icon property.\n' +
-        '// Note: renderCell is available on EnchantedDataGridColDef for custom cell rendering.',
+        '  actions: [\n' +
+        '    {\n' +
+        '      text: "Edit",\n' +
+        '      icon: editDataUri,  // dataUri.blackFill from get_icon_svg\n' +
+        '      click: (evt, { data }) => handleEdit(data)\n' +
+        '    },\n' +
+        '    {\n' +
+        '      text: "Delete",\n' +
+        '      icon: deleteDataUri,  // dataUri.blackFill from get_icon_svg\n' +
+        '      click: (evt, { data }) => handleDelete(data)\n' +
+        '    }\n' +
+        '  ]\n' +
+        '}];',
+      imgUrlRendering: IMG_WITH_CSS_FILTER,
     },
+
+    // ── enchanted-svg-icon ───────────────────────────────────────────────
     'enchanted-svg-icon': {
       component: 'enchanted-svg-icon',
       iconProperties: [
@@ -1218,7 +1311,8 @@ function buildComponentIconGuide(): Record<string, ComponentIconContext> {
       autoSizes: false,
       recommendedSizes: { small: 16, medium: 20, large: 24, xlarge: 32 },
       colorHandling:
-        'Set color property for explicit color. Set useCurrentColor=true to inherit from parent\'s CSS color.',
+        'Set color property for explicit color. Set useCurrentColor=true to inherit from parent\'s CSS color. ' +
+        'When useCurrentColor=false (default), the component imperatively sets svg.style.fill in updated().',
       notes:
         'Wrapper component for displaying icons with explicit size and color control. ' +
         'Consumer MUST set the size property (e.g. "16px", "24px"). ' +
@@ -1231,67 +1325,194 @@ function buildComponentIconGuide(): Record<string, ComponentIconContext> {
         '  ?useCurrentColor=${true}\n' +
         '></enchanted-svg-icon>',
     },
-    'enchanted-select': {
-      component: 'enchanted-select',
+
+    // ── enchanted-avatar ─────────────────────────────────────────────────
+    'enchanted-avatar': {
+      component: 'enchanted-avatar',
       iconProperties: [
         {
-          name: 'clearIcon',
-          type: 'TemplateResult',
-          description: 'Icon for the clear/reset button.',
+          name: 'iconUrl',
+          type: 'string',
+          description:
+            'URL string for the avatar icon image. Rendered as <img src="..."> when variant is AVATAR_ICON. ' +
+            'Use get_icon_svg tool to generate a data URI.',
         },
-      ],
-      autoSizes: false,
-      recommendedSizes: { default: 16 },
-      colorHandling: 'Set color explicitly on the icon element.',
-      notes:
-        'Select dropdown uses icons similarly to textfield. ' +
-        'Set size="16" and color on the icon element explicitly.',
-      example:
-        '<enchanted-select\n' +
-        '  label="Choose role"\n' +
-        '  .clearIcon=${html`<icon-close size="16" color="currentColor"></icon-close>`}\n' +
-        '></enchanted-select>',
-    },
-    'enchanted-datepicker': {
-      component: 'enchanted-datepicker',
-      iconProperties: [
         {
-          name: 'actionIcon',
+          name: 'iconTemplate',
           type: 'TemplateResult',
-          description: 'Calendar icon for the datepicker action button.',
+          description:
+            'Icon element passed as html template literal via .iconTemplate property. ' +
+            'Rendered inline wrapped in <span>. Set variant to AVATAR_ICON_TEMPLATE.',
+        },
+        {
+          name: 'imgUrl',
+          type: 'string',
+          description:
+            'URL for a photo/image. Rendered as <img src="..."> when variant is AVATAR_IMG.',
         },
       ],
-      autoSizes: false,
+      autoSizes: true,
       recommendedSizes: { default: 16 },
-      colorHandling: 'Set color explicitly on the icon element.',
+      colorHandling:
+        'For iconTemplate: auto-colored via --icon-theme-color CSS variable set by the avatar\'s ' +
+        'color variant (RED800, TEAL800, etc.). Icon size is auto-set via --icon-theme-size: 16px. ' +
+        'For iconUrl/imgUrl: rendered as plain <img> tag WITHOUT CSS filter — use explicit fill colors.',
       notes:
-        'Datepicker uses actionIcon similarly to textfield. ' +
-        'Set size="16" on the icon element explicitly.',
+        'Avatar has three icon-related variants:\n' +
+        '- AVATAR_ICON (variant="icon"): uses iconUrl (string URL) → <img> tag, NO CSS filter\n' +
+        '- AVATAR_ICON_TEMPLATE (variant="icon_template"): uses iconTemplate (TemplateResult) → inline, auto-sized/colored\n' +
+        '- AVATAR_IMG (variant="img"): uses imgUrl (string URL) → <img> tag for photos\n' +
+        '\n' +
+        'IMPORTANT: iconUrl renders as <img> WITHOUT CSS filter recoloring. ' +
+        'Use get_icon_svg with an explicit fill color, NOT black.\n' +
+        'For iconTemplate: do NOT set size/color — avatar auto-applies via CSS variables.',
       example:
-        '<enchanted-datepicker\n' +
-        '  label="Date"\n' +
-        '  .actionIcon=${html`<icon-calendar size="16" color="currentColor"></icon-calendar>`}\n' +
-        '></enchanted-datepicker>',
+        '// Option 1: iconTemplate (preferred for icons)\n' +
+        '<enchanted-avatar\n' +
+        '  variant="icon_template"\n' +
+        '  color="teal"\n' +
+        '  .iconTemplate=${html`<icon-user></icon-user>`}\n' +
+        '></enchanted-avatar>\n' +
+        '\n' +
+        '// Option 2: iconUrl with data URI\n' +
+        '// Use get_icon_svg({ name: "user", fill: "#161616" }) for explicit color\n' +
+        '<enchanted-avatar\n' +
+        '  variant="icon"\n' +
+        '  iconUrl="${userIconDataUri}"\n' +
+        '></enchanted-avatar>',
+      imgUrlRendering: IMG_WITHOUT_CSS_FILTER,
     },
+
+    // ── enchanted-chip ───────────────────────────────────────────────────
     'enchanted-chip': {
       component: 'enchanted-chip',
       iconProperties: [
         {
           name: 'icon',
           type: 'TemplateResult',
-          description: 'Icon displayed in the chip, passed as html template literal.',
+          description:
+            'Icon displayed in the chip avatar, passed as html template literal via .icon property. ' +
+            'Set showAvatar=true to display the icon. Internally passed to enchanted-avatar.',
         },
       ],
       autoSizes: true,
       recommendedSizes: { default: 16 },
-      colorHandling: 'Chip auto-applies icon color via CSS parts based on chip variant.',
+      colorHandling:
+        'Chip passes the icon to enchanted-avatar internally. Avatar auto-applies --icon-theme-color ' +
+        'and --icon-theme-size: 16px. Do NOT set color on the icon element.',
       notes:
-        'Chip auto-sizes icons. Pass the icon WITHOUT explicit size or color attributes.',
+        'Chip renders icons via an internal enchanted-avatar (variant=AVATAR_ICON). ' +
+        'Set showAvatar=true to display the icon. Pass the icon WITHOUT explicit size or color ' +
+        'attributes — the avatar CSS handles sizing (16px) and coloring automatically.',
       example:
         '<enchanted-chip\n' +
         '  label="Status"\n' +
+        '  ?showAvatar=${true}\n' +
         '  .icon=${html`<icon-checkmark></icon-checkmark>`}\n' +
         '></enchanted-chip>',
+    },
+
+    // ── enchanted-fab ────────────────────────────────────────────────────
+    'enchanted-fab': {
+      component: 'enchanted-fab',
+      iconProperties: [
+        {
+          name: 'icon',
+          type: 'TemplateResult',
+          description:
+            'Icon element passed as html template literal via .icon property. ' +
+            'Also available via <slot name="icon"> for slot-based composition.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { default: 24 },
+      colorHandling:
+        'FAB does not auto-color icons via CSS variables. Consumer should set color on the icon ' +
+        'element if needed, or rely on the parent CSS context.',
+      notes:
+        'Floating Action Button renders icon inside <span part="icon"><slot name="icon">${this.icon}</slot></span>. ' +
+        'Set size="24" on the icon element for proper sizing. ' +
+        'The icon can also be provided via the "icon" named slot instead of the .icon property.',
+      example:
+        '<enchanted-fab\n' +
+        '  ariaLabel="Add"\n' +
+        '  .icon=${html`<icon-add size="24"></icon-add>`}\n' +
+        '></enchanted-fab>',
+    },
+
+    // ── enchanted-link ───────────────────────────────────────────────────
+    'enchanted-link': {
+      component: 'enchanted-link',
+      iconProperties: [
+        {
+          name: 'imgurl',
+          type: 'string',
+          description:
+            'URL string for the link icon image. Rendered as <img src="..."> when the name property ' +
+            'is not set. If name is set, text is displayed and imgurl is ignored.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { default: 16 },
+      colorHandling:
+        'Link renders <img> WITHOUT CSS filter. Use explicit fill colors in SVG data URIs.',
+      notes:
+        'Link renders imgurl as plain <img src="..."> tag WITHOUT CSS filter recoloring. ' +
+        'Do NOT use fill="#000000" — the icon will appear black. ' +
+        'Use get_icon_svg with an explicit fill color matching your theme. ' +
+        'Note: imgurl is only rendered when the name property is empty/falsy. ' +
+        'When name is set, text is displayed instead.',
+      example:
+        '// Use get_icon_svg({ name: "launch", fill: "#0550DC" }) for themed color\n' +
+        '<enchanted-link\n' +
+        '  imgurl="${launchIconDataUri}"\n' +
+        '  href="https://example.com"\n' +
+        '  target="_blank"\n' +
+        '></enchanted-link>',
+      imgUrlRendering: IMG_WITHOUT_CSS_FILTER,
+    },
+
+    // ── enchanted-item-type-avatar ───────────────────────────────────────
+    'enchanted-item-type-avatar': {
+      component: 'enchanted-item-type-avatar',
+      iconProperties: [
+        {
+          name: 'itemType',
+          type: 'string',
+          description:
+            'ICON_ITEM_TYPE enum value that maps to a built-in icon and color combination. ' +
+            'The component has a hardcoded mapping (getSvgIcon switch statement) from item type ' +
+            'to icon template and avatar color.',
+        },
+        {
+          name: 'imageUrl',
+          type: 'string',
+          description:
+            'URL for a custom image. When set with itemType=ICON_ITEM_TYPE.IMAGE, renders as ' +
+            '<img> via enchanted-avatar\'s imgUrl property.',
+        },
+      ],
+      autoSizes: true,
+      recommendedSizes: { default: 16 },
+      colorHandling:
+        'For itemType: icon color is determined by the hardcoded getSvgIcon mapping which pairs each ' +
+        'item type with an AVATAR_COLOR variant. The avatar applies --icon-theme-color accordingly. ' +
+        'For imageUrl: rendered as <img> by enchanted-avatar without CSS filter.',
+      notes:
+        'This component wraps enchanted-avatar and maps ICON_ITEM_TYPE enum values to built-in icon templates. ' +
+        'You do NOT need to import or render icons manually — just set itemType to an ICON_ITEM_TYPE value. ' +
+        'For custom images, set imageUrl and itemType=ICON_ITEM_TYPE.IMAGE.',
+      example:
+        '// Using built-in item type icon\n' +
+        '<enchanted-item-type-avatar\n' +
+        '  itemType="${ICON_ITEM_TYPE.APPLICATION}"\n' +
+        '></enchanted-item-type-avatar>\n' +
+        '\n' +
+        '// Using custom image URL\n' +
+        '<enchanted-item-type-avatar\n' +
+        '  itemType="${ICON_ITEM_TYPE.IMAGE}"\n' +
+        '  imageUrl="/assets/custom-icon.png"\n' +
+        '></enchanted-item-type-avatar>',
     },
   };
 }

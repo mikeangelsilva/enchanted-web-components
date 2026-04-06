@@ -233,6 +233,39 @@ export interface ComponentIconContext {
   notes: string;
   /** Correct usage example snippet. */
   example: string;
+  /**
+   * How string-URL icon properties (imgurl) are rendered, if applicable.
+   * Only present on components that accept string URLs for icons.
+   */
+  imgUrlRendering?: ImgUrlRendering;
+}
+
+/**
+ * Describes how a component renders string-URL icon properties.
+ *
+ * This is critical for determining the correct SVG fill color in data URIs:
+ * components with CSS filter recoloring expect black (#000000) SVGs, while
+ * components without filters need explicit fill colors.
+ */
+export interface ImgUrlRendering {
+  /** How the string URL is rendered in the DOM. */
+  mechanism: 'img-tag' | 'css-mask' | 'css-background';
+  /**
+   * Whether CSS filter is applied to the rendered image for recoloring.
+   * When true, use black (#000000) SVGs — the filter converts black to
+   * the themed color automatically.
+   */
+  cssFilterApplied: boolean;
+  /** Description of the CSS filter effect, if applicable. */
+  cssFilterDescription?: string;
+  /**
+   * Whether `currentColor` works in the SVG fill.
+   * Always `false` for `img-tag` mechanism — `<img>` elements have no
+   * CSS cascade for `currentColor`.
+   */
+  currentColorWorks: boolean;
+  /** Recommended SVG fill color for data URIs used with this component. */
+  recommendedSvgFill: string;
 }
 
 /** An icon-related property on a component. */

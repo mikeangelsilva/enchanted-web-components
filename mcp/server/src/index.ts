@@ -18,6 +18,7 @@ import { registerGetComponent } from './tools/get-component';
 import { registerSearchComponents } from './tools/search-components';
 import { registerSearchIcons } from './tools/search-icons';
 import { registerValidateIconUsage } from './tools/validate-icon-usage';
+import { registerGetIconSvg } from './tools/get-icon-svg';
 import { registerGetTypeDefinition } from './tools/get-type-definition';
 
 // Resources
@@ -69,6 +70,7 @@ async function main(): Promise<void> {
   registerSearchComponents(server, metadata);
   registerSearchIcons(server, iconCatalog);
   registerValidateIconUsage(server, iconCatalog);
+  registerGetIconSvg(server, iconCatalog);
   registerGetTypeDefinition(server, typeIndex);
 
   // Register resources
