@@ -173,18 +173,76 @@ export interface IconCatalogOutput {
   totalIcons: number;
   /** Number of curated (recommended) icons. */
   curatedCount: number;
-  /** Complete list of every icon name. */
+  /** Complete list of every icon directory name (import path segment). */
   allIcons: string[];
-  /** Subset of recommended/commonly-used icons. */
+  /** Subset of recommended/commonly-used icon directory names. */
   curatedIcons: string[];
-  /** Map of component names to the icon names they reference. */
+  /** Map of component names to the icon directory names they reference. */
   componentIcons: Record<string, string[]>;
+  /**
+   * Map of icon directory name → registered custom element tag name.
+   *
+   * Directory names may use double-hyphens (e.g. `"user--follow"`) but the
+   * actual custom element tag uses single hyphens (e.g. `"icon-user-follow"`).
+   * Always use this map to resolve the correct tag name for rendering.
+   */
+  iconTagMap: Record<string, string>;
+  /** Default icon size in pixels (from the icons package BaseIcon). */
+  defaultIconSize: number;
+  /** Default icon color (from the icons package constants). */
+  defaultIconColor: string;
+  /**
+   * Note about the ICON_PREFIX environment variable.
+   * When `VITE_COMPONENT_PREFIX` is set at build time, all icon tag names
+   * are prefixed accordingly.  Tag names in `iconTagMap` assume the default
+   * empty prefix.  Builds with a custom prefix require regenerating metadata.
+   */
+  iconPrefixNote: string;
   /** Code patterns for importing and rendering icons. */
   usagePattern: {
     importPattern: string;
     renderPattern: string;
     svgIconPattern: string;
   };
+  /**
+   * Per-component guide for how icons should be used within each component.
+   *
+   * Documents property types, auto-sizing behavior, recommended sizes, and
+   * correct usage patterns to prevent mismatches between icon types, sizes,
+   * and component expectations.
+   */
+  componentIconGuide: Record<string, ComponentIconContext>;
+}
+
+/**
+ * Describes how a specific component handles icons — property type,
+ * sizing behavior, recommended sizes, and correct usage pattern.
+ */
+export interface ComponentIconContext {
+  /** Component tag name. */
+  component: string;
+  /** Icon-related properties and their types. */
+  iconProperties: ComponentIconProperty[];
+  /** Whether the component auto-sizes icons via CSS parts. */
+  autoSizes: boolean;
+  /** Recommended icon sizes in pixels for each component size variant. */
+  recommendedSizes: Record<string, number>;
+  /** How icon color is handled. */
+  colorHandling: string;
+  /** Important notes and caveats for icon usage in this component. */
+  notes: string;
+  /** Correct usage example snippet. */
+  example: string;
+}
+
+/** An icon-related property on a component. */
+export interface ComponentIconProperty {
+  /** Property name. */
+  name: string;
+  /** Expected type: `"TemplateResult"` (html tagged template) or `"string"` (URL). */
+  type: 'TemplateResult' | 'string';
+  /** Brief description of the property. */
+  description: string;
 }
 
 // ─── Fuzzy Lookup Interfaces ─────────────────────────────────────────────────
@@ -222,9 +280,18 @@ export interface FuzzyIconLookup {
    * Search icons with fuzzy matching and ranked results.
    *
    * @param query - Free-text search query.
-   * @returns Ranked array of matching icon names.
+   * @returns Ranked array of matching icon directory names.
    */
   search(query: string): string[];
+
+  /**
+   * Resolve the registered custom element tag name for a given icon
+   * directory name.
+   *
+   * @param iconName - Icon directory name, e.g. `"user--follow"`.
+   * @returns The tag name (e.g. `"icon-user-follow"`), or `undefined`.
+   */
+  resolveTagName(iconName: string): string | undefined;
 }
 
 // ─── Type Index ──────────────────────────────────────────────────────────────

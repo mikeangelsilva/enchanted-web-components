@@ -47,3 +47,19 @@ export const FUSE_ICON_THRESHOLD = 0.3;
  * Lower is better – 0 means perfect match.
  */
 export const FUSE_FIND_SCORE_CUTOFF = 0.2;
+
+// ─── Icon Constants ──────────────────────────────────────────────────────────
+
+/** Default icon size in pixels (from icons package BaseIcon). */
+export const DEFAULT_ICON_SIZE = 32;
+
+/** Default icon color (from icons package constants). */
+export const DEFAULT_ICON_COLOR = 'rgb(5, 80, 220)';
+
+/**
+ * Note about the ICON_PREFIX environment variable.
+ * When VITE_COMPONENT_PREFIX is set at build time, all icon tag names are
+ * prefixed.  Tag names in iconTagMap assume the default empty prefix.
+ */
+export const ICON_PREFIX_NOTE =
+  'Tag names assume the default empty ICON_PREFIX. If your build sets VITE_COMPONENT_PREFIX, all icon tag names will be prefixed accordingly and metadata must be regenerated.';

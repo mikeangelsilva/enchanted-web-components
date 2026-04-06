@@ -17,6 +17,7 @@ import { registerListComponents } from './tools/list-components';
 import { registerGetComponent } from './tools/get-component';
 import { registerSearchComponents } from './tools/search-components';
 import { registerSearchIcons } from './tools/search-icons';
+import { registerValidateIconUsage } from './tools/validate-icon-usage';
 import { registerGetTypeDefinition } from './tools/get-type-definition';
 
 // Resources
@@ -64,9 +65,10 @@ async function main(): Promise<void> {
 
   // Register tools
   registerListComponents(server, metadata);
-  registerGetComponent(server, metadata);
+  registerGetComponent(server, metadata, iconCatalog);
   registerSearchComponents(server, metadata);
   registerSearchIcons(server, iconCatalog);
+  registerValidateIconUsage(server, iconCatalog);
   registerGetTypeDefinition(server, typeIndex);
 
   // Register resources

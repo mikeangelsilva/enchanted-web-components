@@ -4,6 +4,9 @@
  * Builds a Fuse.js index over icon names with normalised and compact
  * variants, then applies a multi-factor ranking to produce the most
  * relevant results first.
+ *
+ * Supports searching by both directory names (import path segments like
+ * `"user--follow"`) and registered tag names (`"icon-user-follow"`).
  */
 
 import Fuse from 'fuse.js';
@@ -19,6 +22,10 @@ interface IconSearchRecord {
   normalizedName: string;
   compactName: string;
   tokens: string[];
+  /** Registered custom element tag name (e.g. `"icon-user-follow"`). */
+  tagName: string;
+  /** Normalised tag name for fuzzy matching. */
+  normalizedTagName: string;
 }
 
 /** Intermediate scoring data used while ranking search results. */
@@ -36,9 +43,11 @@ const ICON_SEARCH_OPTIONS: IFuseOptions<IconSearchRecord> = {
   includeScore: true,
   threshold: FUSE_ICON_THRESHOLD,
   keys: [
-    { name: 'name', weight: 0.7 },
-    { name: 'normalizedName', weight: 0.2 },
-    { name: 'compactName', weight: 0.1 },
+    { name: 'name', weight: 0.5 },
+    { name: 'normalizedName', weight: 0.15 },
+    { name: 'compactName', weight: 0.05 },
+    { name: 'tagName', weight: 0.2 },
+    { name: 'normalizedTagName', weight: 0.1 },
   ],
 };
 
@@ -68,16 +77,25 @@ function compactIconName(value: string): string {
 /**
  * Build searchable records from a flat list of icon names.
  *
- * @param icons - Array of raw icon names.
+ * @param icons     - Array of raw icon directory names.
+ * @param iconTagMap - Map of directory name → registered tag name.
  * @returns Array of {@link IconSearchRecord} instances.
  */
-function createIconSearchRecords(icons: string[]): IconSearchRecord[] {
-  return icons.map((name) => ({
-    name,
-    normalizedName: normalizeIconName(name),
-    compactName: compactIconName(name),
-    tokens: normalizeIconName(name).split(' '),
-  }));
+function createIconSearchRecords(
+  icons: string[],
+  iconTagMap: Record<string, string>,
+): IconSearchRecord[] {
+  return icons.map((name) => {
+    const tagName = iconTagMap[name] ?? `icon-${name.replace(/--/g, '-')}`;
+    return {
+      name,
+      normalizedName: normalizeIconName(name),
+      compactName: compactIconName(name),
+      tokens: normalizeIconName(name).split(' '),
+      tagName,
+      normalizedTagName: normalizeIconName(tagName),
+    };
+  });
 }
 
 /**
@@ -256,16 +274,24 @@ function rankIconMatches(fuse: Fuse<IconSearchRecord>, query: string): string[] 
 /**
  * Create a fuzzy icon lookup instance backed by Fuse.js.
  *
- * @param icons - Flat array of icon names to index.
+ * @param icons      - Flat array of icon directory names to index.
+ * @param iconTagMap - Map of directory name → registered tag name.
  * @returns Object implementing {@link FuzzyIconLookup}.
  */
-export function createFuzzyIconLookup(icons: string[]): FuzzyIconLookup {
-  const records = createIconSearchRecords(icons);
+export function createFuzzyIconLookup(
+  icons: string[],
+  iconTagMap: Record<string, string> = {},
+): FuzzyIconLookup {
+  const records = createIconSearchRecords(icons, iconTagMap);
   const fuse = new Fuse(records, ICON_SEARCH_OPTIONS);
 
   function search(query: string): string[] {
     return rankIconMatches(fuse, query);
   }
 
-  return { search };
+  function resolveTagName(iconName: string): string | undefined {
+    return iconTagMap[iconName];
+  }
+
+  return { search, resolveTagName };
 }

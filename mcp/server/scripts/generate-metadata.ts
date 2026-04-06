@@ -125,11 +125,32 @@ interface IconCatalogOutput {
   allIcons: string[];
   curatedIcons: string[];
   componentIcons: Record<string, string[]>;
+  iconTagMap: Record<string, string>;
+  defaultIconSize: number;
+  defaultIconColor: string;
+  iconPrefixNote: string;
   usagePattern: {
     importPattern: string;
     renderPattern: string;
     svgIconPattern: string;
   };
+  componentIconGuide: Record<string, ComponentIconContext>;
+}
+
+interface ComponentIconProperty {
+  name: string;
+  type: 'TemplateResult' | 'string';
+  description: string;
+}
+
+interface ComponentIconContext {
+  component: string;
+  iconProperties: ComponentIconProperty[];
+  autoSizes: boolean;
+  recommendedSizes: Record<string, number>;
+  colorHandling: string;
+  notes: string;
+  example: string;
 }
 
 interface TypeIndexEntry {
@@ -1048,6 +1069,233 @@ function extractComponentMeta(content: string, _fileName: string) {
 
 // ─── Icon Catalog ────────────────────────────────────────────────────────────
 
+/**
+ * Build a curated guide describing how each component handles icons.
+ *
+ * This guide is derived from the component source patterns and design-system
+ * conventions.  It covers property types, auto-sizing behavior, recommended
+ * sizes, color handling, and correct usage examples.
+ */
+function buildComponentIconGuide(): Record<string, ComponentIconContext> {
+  return {
+    'enchanted-textfield': {
+      component: 'enchanted-textfield',
+      iconProperties: [
+        {
+          name: 'actionIcon',
+          type: 'TemplateResult',
+          description: 'Icon displayed as action button (e.g. search). Set via .actionIcon property with html template literal.',
+        },
+        {
+          name: 'clearIcon',
+          type: 'TemplateResult',
+          description: 'Icon displayed as clear/close button. Set via .clearIcon property with html template literal.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { default: 16 },
+      colorHandling: 'Consumer must set color explicitly on the icon element. Typical colors: "currentColor" to inherit from parent, or a specific color value.',
+      notes:
+        'IMPORTANT: Icons are NOT auto-sized. You MUST set size="16" on the icon element. ' +
+        'Without explicit sizing the icon will render at its default 32px which is too large for the textfield. ' +
+        'Use color="currentColor" for theme-consistent coloring.',
+      example:
+        '<enchanted-textfield\n' +
+        '  label="Search"\n' +
+        '  placeholder="Search..."\n' +
+        '  .actionIcon=${html`<icon-search size="16" color="currentColor"></icon-search>`}\n' +
+        '  .clearIcon=${html`<icon-close size="16" color="currentColor"></icon-close>`}\n' +
+        '></enchanted-textfield>',
+    },
+    'enchanted-button': {
+      component: 'enchanted-button',
+      iconProperties: [
+        {
+          name: 'icon',
+          type: 'TemplateResult',
+          description: 'Icon element passed as html template literal via .icon property.',
+        },
+        {
+          name: 'imgurl',
+          type: 'string',
+          description: 'Alternative to icon: URL string for an image.',
+        },
+      ],
+      autoSizes: true,
+      recommendedSizes: { small: 16, medium: 20, fab: 24 },
+      colorHandling:
+        'Button auto-applies icon color via CSS parts. Enchanted icons inherit color from the button variant styling. ' +
+        'Do NOT set color on the icon element — the button handles it.',
+      notes:
+        'Button auto-sizes icons via CSS --icon-theme-size variable applied through CSS parts. ' +
+        'Pass the icon WITHOUT a size attribute — the button sets the correct size based on its own size property. ' +
+        'Use .icon property with html template, or .imgurl for image URLs. ' +
+        'Set endicon=true to position icon after button text.',
+      example:
+        '<enchanted-button\n' +
+        '  buttontext="Add User"\n' +
+        '  variant="contained"\n' +
+        '  .icon=${html`<icon-add></icon-add>`}\n' +
+        '></enchanted-button>',
+    },
+    'enchanted-icon-button': {
+      component: 'enchanted-icon-button',
+      iconProperties: [
+        {
+          name: 'icon',
+          type: 'TemplateResult',
+          description: 'Icon element passed as html template literal via .icon property.',
+        },
+        {
+          name: 'imgurl',
+          type: 'string',
+          description: 'Alternative to icon: URL string for an image.',
+        },
+      ],
+      autoSizes: true,
+      recommendedSizes: { small: 16, medium: 20, fab: 24 },
+      colorHandling:
+        'Delegates to enchanted-button. Icon color is controlled by button CSS parts. ' +
+        'Do NOT set color on the icon element.',
+      notes:
+        'Wraps enchanted-button. Auto-sizes icons based on the size property (small/medium/fab). ' +
+        'Pass the icon WITHOUT size or color attributes — the component handles sizing and coloring automatically. ' +
+        'Always set ariaLabel for accessibility.',
+      example:
+        '<enchanted-icon-button\n' +
+        '  size="small"\n' +
+        '  .icon=${html`<icon-edit></icon-edit>`}\n' +
+        '  ariaLabel="Edit"\n' +
+        '></enchanted-icon-button>',
+    },
+    'enchanted-data-grid-generic': {
+      component: 'enchanted-data-grid-generic',
+      iconProperties: [
+        {
+          name: 'actions[].icon',
+          type: 'string',
+          description:
+            'URL string for the action icon image. This is a string URL passed to enchanted-icon-button\'s imgurl property. ' +
+            'It is NOT a TemplateResult or icon tag name.',
+        },
+      ],
+      autoSizes: true,
+      recommendedSizes: { actionIcon: 16 },
+      colorHandling: 'Action icon colors are handled by the icon-button CSS parts.',
+      notes:
+        'CRITICAL: The Action type\'s icon property is typed as string (URL), NOT TemplateResult. ' +
+        'The data grid passes it as imgurl to enchanted-icon-button internally. ' +
+        'You CANNOT use html template literals or icon tag names like "icon-edit" as the icon value. ' +
+        'You must provide an actual image URL (SVG, PNG, etc.) or use a custom column renderer. ' +
+        'If you need to use enchanted icon web components in grid actions, use a custom renderCell function ' +
+        'that returns html with enchanted-icon-button and .icon property instead.',
+      example:
+        '// Option 1: Using image URL (simple but requires hosted icon files)\n' +
+        'const columns = [{\n' +
+        '  field: "actions",\n' +
+        '  headerName: "Actions",\n' +
+        '  actions: [{\n' +
+        '    text: "Edit",\n' +
+        '    icon: "/assets/icons/edit.svg",\n' +
+        '    click: (evt, { data }) => handleEdit(data)\n' +
+        '  }]\n' +
+        '}];\n' +
+        '\n' +
+        '// Option 2: Using custom renderCell with enchanted icons (recommended)\n' +
+        '// Import the icon: import \'@hcl-software/enchanted-icons-web-component/dist/carbon/es/edit\';\n' +
+        '// Use renderCell on the column to render enchanted-icon-button with .icon property.\n' +
+        '// Note: renderCell is available on EnchantedDataGridColDef for custom cell rendering.',
+    },
+    'enchanted-svg-icon': {
+      component: 'enchanted-svg-icon',
+      iconProperties: [
+        {
+          name: 'icon',
+          type: 'TemplateResult',
+          description: 'The icon element to wrap, passed as html template literal via .icon property.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { small: 16, medium: 20, large: 24, xlarge: 32 },
+      colorHandling:
+        'Set color property for explicit color. Set useCurrentColor=true to inherit from parent\'s CSS color.',
+      notes:
+        'Wrapper component for displaying icons with explicit size and color control. ' +
+        'Consumer MUST set the size property (e.g. "16px", "24px"). ' +
+        'Without explicit size, the icon renders at its default 32px. ' +
+        'Useful when you need fine-grained control over icon appearance.',
+      example:
+        '<enchanted-svg-icon\n' +
+        '  .icon=${html`<icon-search></icon-search>`}\n' +
+        '  size="16px"\n' +
+        '  ?useCurrentColor=${true}\n' +
+        '></enchanted-svg-icon>',
+    },
+    'enchanted-select': {
+      component: 'enchanted-select',
+      iconProperties: [
+        {
+          name: 'clearIcon',
+          type: 'TemplateResult',
+          description: 'Icon for the clear/reset button.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { default: 16 },
+      colorHandling: 'Set color explicitly on the icon element.',
+      notes:
+        'Select dropdown uses icons similarly to textfield. ' +
+        'Set size="16" and color on the icon element explicitly.',
+      example:
+        '<enchanted-select\n' +
+        '  label="Choose role"\n' +
+        '  .clearIcon=${html`<icon-close size="16" color="currentColor"></icon-close>`}\n' +
+        '></enchanted-select>',
+    },
+    'enchanted-datepicker': {
+      component: 'enchanted-datepicker',
+      iconProperties: [
+        {
+          name: 'actionIcon',
+          type: 'TemplateResult',
+          description: 'Calendar icon for the datepicker action button.',
+        },
+      ],
+      autoSizes: false,
+      recommendedSizes: { default: 16 },
+      colorHandling: 'Set color explicitly on the icon element.',
+      notes:
+        'Datepicker uses actionIcon similarly to textfield. ' +
+        'Set size="16" on the icon element explicitly.',
+      example:
+        '<enchanted-datepicker\n' +
+        '  label="Date"\n' +
+        '  .actionIcon=${html`<icon-calendar size="16" color="currentColor"></icon-calendar>`}\n' +
+        '></enchanted-datepicker>',
+    },
+    'enchanted-chip': {
+      component: 'enchanted-chip',
+      iconProperties: [
+        {
+          name: 'icon',
+          type: 'TemplateResult',
+          description: 'Icon displayed in the chip, passed as html template literal.',
+        },
+      ],
+      autoSizes: true,
+      recommendedSizes: { default: 16 },
+      colorHandling: 'Chip auto-applies icon color via CSS parts based on chip variant.',
+      notes:
+        'Chip auto-sizes icons. Pass the icon WITHOUT explicit size or color attributes.',
+      example:
+        '<enchanted-chip\n' +
+        '  label="Status"\n' +
+        '  .icon=${html`<icon-checkmark></icon-checkmark>`}\n' +
+        '></enchanted-chip>',
+    },
+  };
+}
+
 async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCatalogOutput> {
   // 1. Scan all icons from the package
   let allIcons: string[] = [];
@@ -1059,7 +1307,45 @@ async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCata
       .sort();
   }
 
-  // 2. Extract curated icons from ICON_ITEM_TYPE enum
+  // 2. Build icon tag name map by reading ICON_NAME from each icon's JS file.
+  //    Directory names may use double-hyphens (e.g. "user--follow") but the
+  //    registered custom element tag normalises them to single hyphens
+  //    (e.g. "icon-user-follow").  Reading the actual ICON_NAME constant
+  //    from each icon's source is the only reliable way to resolve the tag.
+  const iconTagMap: Record<string, string> = {};
+  const BATCH_SIZE = 50;
+  for (let i = 0; i < allIcons.length; i += BATCH_SIZE) {
+    const batch = allIcons.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (iconDir) => {
+        const jsPath = join(ICONS_CARBON_PKG_DIR, iconDir, 'index.js');
+        if (!existsSync(jsPath)) return;
+        try {
+          const content = await readFile(jsPath, 'utf-8');
+          // Match: export const ICON_NAME = `${ICON_PREFIX}icon-user-follow`;
+          // The template literal contains ICON_PREFIX which defaults to ''.
+          const templateMatch = content.match(
+            /ICON_NAME\s*=\s*`\$\{ICON_PREFIX\}([^`]+)`/,
+          );
+          if (templateMatch) {
+            iconTagMap[iconDir] = templateMatch[1];
+            return;
+          }
+          // Fallback: plain string  export const ICON_NAME = 'icon-search';
+          const plainMatch = content.match(/ICON_NAME\s*=\s*['"]([^'"]+)['"]/);
+          if (plainMatch) {
+            iconTagMap[iconDir] = plainMatch[1];
+          }
+        } catch {
+          // Silently skip unreadable icon files
+        }
+      }),
+    );
+  }
+
+  console.log(`  Resolved ${Object.keys(iconTagMap).length} icon tag names from JS sources`);
+
+  // 3. Extract curated icons from ICON_ITEM_TYPE enum
   const curatedIcons: string[] = [];
   const svgIconTypePath = join(TYPES_DIR, 'enchanted-svg-icon.ts');
   if (existsSync(svgIconTypePath)) {
@@ -1074,11 +1360,30 @@ async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCata
     }
   }
 
-  // 3. Build per-component icon mappings
+  // 4. Build per-component icon mappings
   const componentIcons: Record<string, string[]> = {};
   for (const c of components) {
     if (c.icons.length > 0) {
       componentIcons[c.name] = c.icons;
+    }
+  }
+
+  // 5. Read icon size/color defaults from the icons package constants
+  let defaultIconSize = 32;
+  let defaultIconColor = 'rgb(5, 80, 220)';
+  const iconsConstantsPath = join(
+    ROOT,
+    'node_modules/@hcl-software/enchanted-icons-web-component/dist/constants.js',
+  );
+  if (existsSync(iconsConstantsPath)) {
+    try {
+      const constContent = await readFile(iconsConstantsPath, 'utf-8');
+      const sizeMatch = constContent.match(/DEFAULT_ICON_SIZE\s*=\s*(\d+)/);
+      if (sizeMatch) defaultIconSize = Number(sizeMatch[1]);
+      const colorMatch = constContent.match(/DEFAULT_ICON_COLOR\s*=\s*['"]([^'"]+)['"]/);
+      if (colorMatch) defaultIconColor = colorMatch[1];
+    } catch {
+      // Use hardcoded fallbacks
     }
   }
 
@@ -1089,13 +1394,23 @@ async function extractIconCatalog(components: ComponentMeta[]): Promise<IconCata
     allIcons,
     curatedIcons,
     componentIcons,
+    iconTagMap,
+    defaultIconSize,
+    defaultIconColor,
+    iconPrefixNote:
+      'Tag names assume the default empty ICON_PREFIX. If your build sets VITE_COMPONENT_PREFIX, ' +
+      'all icon tag names will be prefixed accordingly and metadata must be regenerated.',
     usagePattern: {
       importPattern:
         "import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>';",
-      renderPattern: '<icon-<icon-name>></icon-<icon-name>>',
+      renderPattern:
+        'Use iconTagMap to resolve the correct tag: <resolved-tag></resolved-tag>. ' +
+        'WARNING: Do NOT use the directory name directly as the tag — names with double-hyphens ' +
+        '(e.g. "user--follow") have their tag normalised to single hyphens (e.g. "icon-user-follow").',
       svgIconPattern:
-        '<enchanted-svg-icon .icon=${html`<icon-<icon-name>></icon-<icon-name>>`}></enchanted-svg-icon>',
+        '<enchanted-svg-icon .icon=${html`<resolved-tag></resolved-tag>`}></enchanted-svg-icon>',
     },
+    componentIconGuide: buildComponentIconGuide(),
   };
 }
 

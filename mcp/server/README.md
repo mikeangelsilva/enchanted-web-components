@@ -75,7 +75,8 @@ mcp/server/
       list-components.ts            # list_components tool
       get-component.ts              # get_component tool (includes usage examples)
       search-components.ts          # search_components tool
-      search-icons.ts               # search_icons tool (includes catalog browsing)
+      search-icons.ts               # search_icons tool (includes catalog browsing & tag resolution)
+      validate-icon-usage.ts        # validate_icon_usage tool (icon tag name validation)
       get-type-definition.ts        # get_type_definition tool
     resources/
       component-metadata.ts         # MCP resources (enchanted://components, enchanted://component/{name})
@@ -112,7 +113,8 @@ Generated directories such as `src/data/`, `dist/`, and `dist-node/` can be remo
 | `list_components` | List all Enchanted Web Components with tag name, category, property count, and event count for quick discovery | None |
 | `get_component` | Get full details for a specific component including properties, structured events with detail payloads, slots, CSS parts, icons, composed child components, related types, and usage examples with imports and enum hints | `name: string`, `includeUsage?: boolean` (default `true`), `variant?: "basic" \| "allStates"` |
 | `search_components` | Search components by name, description, category, properties, events, slots, and related type names using fuzzy matching | `query: string`, `category?: string` |
-| `search_icons` | Search or browse Enchanted icons. With a query, returns fuzzy-matched icon names with usage patterns. Without a query, returns the full icon catalog, curated icons, usage patterns, and component-to-icon mappings | `query?: string`, `curatedOnly?: boolean` |
+| `search_icons` | Search or browse Enchanted icons with resolved tag names. Returns fuzzy-matched icon names, registered custom element tag names, and usage patterns. Each result includes the correct tag name for rendering | `query?: string`, `curatedOnly?: boolean` |
+| `validate_icon_usage` | Validate an icon custom element tag name against the registered icon catalog. Returns whether the tag is valid and suggests corrections for invalid tags | `tagName: string` |
 | `get_type_definition` | Get the full definition for an Enchanted type, enum, interface, or constant including import path, members or properties, and the components that reference it | `name: string`, `kind?: "enum" \| "interface" \| "constant" \| "any"` |
 
 ## Available Resources
@@ -201,13 +203,107 @@ bun run /absolute/path/to/enchanted-web-components/mcp/server/dist/index.js
 
 ## Icon Metadata
 
-The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 domain-specific icons) and per-component icon mappings showing which icons each component imports. The `search_icons` tool returns:
+The server includes a curated icon catalog from the `ICON_ITEM_TYPE` enum (~70 domain-specific icons) and per-component icon mappings showing which icons each component imports.
+
+### Icon Tag Name Resolution
+
+**Important**: Icon directory names (used in import paths) do **not** always match the registered custom element tag names. For example:
+
+| Directory Name (Import Path) | Registered Tag Name |
+|------------------------------|---------------------|
+| `user--follow` | `icon-user-follow` |
+| `chevron--down` | `icon-chevron-down` |
+| `add--filled` | `icon-add-filled` |
+| `search` | `icon-search` |
+
+Double-hyphens in directory names are normalised to single hyphens in the tag name. The metadata generator reads the actual `ICON_NAME` constant from each icon's JavaScript source file to produce the correct mapping, stored in `iconTagMap`.
+
+### search_icons Response
+
+The `search_icons` tool returns an `iconDetails` array with resolved tag names for each matched icon:
+
+```json
+{
+  "icons": ["user--follow"],
+  "iconDetails": [
+    {
+      "name": "user--follow",
+      "tagName": "icon-user-follow",
+      "importPath": "@hcl-software/enchanted-icons-web-component/dist/carbon/es/user--follow",
+      "renderTag": "<icon-user-follow></icon-user-follow>"
+    }
+  ]
+}
+```
+
+**Always use `tagName` or `renderTag` from the response** — never construct tag names by string-interpolation from directory names.
+
+### validate_icon_usage Tool
+
+Use `validate_icon_usage` to check whether an icon tag name is valid:
+
+- **Valid tag** → Returns the tag name, directory name, import path, and default size
+- **Invalid tag** → Returns fuzzy suggestions for the correct tag name with corrected import paths
+
+Example: validating `"icon-user--follow"` (invalid) returns `valid: false` with a suggestion for `"icon-user-follow"`.
+
+### Icon Size & Color Defaults
+
+The catalog includes default icon size and color from the icons package:
+
+- **Default size**: `32` pixels (from `BaseIcon`'s `size` property)
+- **Default color**: `rgb(5, 80, 220)` (from package constants)
+
+Icons accept `size` and `color` properties to override these defaults:
+
+```html
+<icon-search size="16"></icon-search>
+<icon-search size="24" color="currentColor"></icon-search>
+```
+
+### ICON_PREFIX (VITE_COMPONENT_PREFIX)
+
+The icons package supports a build-time prefix via the `VITE_COMPONENT_PREFIX` environment variable. When set, all icon tag names are prefixed (e.g., with prefix `"my-"`, the tag becomes `my-icon-search` instead of `icon-search`).
+
+Tag names in `iconTagMap` assume the **default empty prefix**. If your build uses a custom prefix, you must regenerate metadata with `bun run generate-metadata:force` so that the tag names reflect the actual prefix.
+
+### Legacy Usage Patterns
+
+The `usagePattern` field is retained for backward compatibility but now includes a warning about tag name resolution:
 
 - **Import pattern**: `import '@hcl-software/enchanted-icons-web-component/dist/carbon/es/<icon-name>'`
-- **Render pattern**: `<icon-<icon-name>></icon-<icon-name>>`
-- **SVG icon pattern**: `<enchanted-svg-icon .icon=${html\`<icon-name></icon-name>\`}></enchanted-svg-icon>`
-- **Curated icon list**: Filterable by name
-- **Component icon mappings**: Which icons each component uses (returned when no query is provided)
+- **Render pattern**: Use `iconTagMap` to resolve the correct tag — do NOT use the directory name directly
+- **SVG icon pattern**: `<enchanted-svg-icon .icon=${html\`<resolved-tag></resolved-tag>\`}></enchanted-svg-icon>`
+
+### Component Icon Usage Guide
+
+The `componentIconGuide` provides per-component instructions for how icons should be rendered, sized, and colored. This prevents common issues where icons are too large, use wrong colors, or don't appear at all.
+
+Each guide entry includes:
+
+| Field | Description |
+|-------|-------------|
+| `iconProperties` | Property names, types (`TemplateResult` vs `string`), descriptions |
+| `autoSizes` | Whether the component auto-sizes icons via CSS parts |
+| `recommendedSizes` | Recommended icon sizes (px) per size variant |
+| `colorHandling` | How icon color is managed |
+| `notes` | Critical usage notes and common pitfalls |
+| `example` | Correct usage code snippet |
+
+**Components covered:**
+
+| Component | Auto-Sizes | Icon Type | Default Size | Key Notes |
+|-----------|-----------|-----------|-------------|-----------|
+| `enchanted-textfield` | No | `TemplateResult` | 16px | MUST set `size="16"` on icon element |
+| `enchanted-button` | Yes | `TemplateResult` | varies by button size | Do NOT set size/color on icon — button handles it |
+| `enchanted-icon-button` | Yes | `TemplateResult` | varies by button size | Same as button — auto-sizes via CSS parts |
+| `enchanted-data-grid-generic` | Yes | `string` (URL) | 16px | Action `icon` is a URL string, NOT a template |
+| `enchanted-svg-icon` | No | `TemplateResult` | 32px default | MUST set `size` property explicitly |
+| `enchanted-select` | No | `TemplateResult` | 16px | Set size on icon element explicitly |
+| `enchanted-datepicker` | No | `TemplateResult` | 16px | Set size on icon element explicitly |
+| `enchanted-chip` | Yes | `TemplateResult` | 16px | Auto-sizes — do not set size explicitly |
+
+The guide is included in both `search_icons` and `get_component` responses.
 
 ## Type & Enum Resolution
 

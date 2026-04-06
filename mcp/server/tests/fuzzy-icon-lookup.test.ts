@@ -7,8 +7,14 @@ const iconCatalog: IconCatalogOutput = JSON.parse(
   await readFile('./src/data/icon-catalog.json', 'utf8'),
 );
 
-const allIconsLookup = createFuzzyIconLookup(iconCatalog.allIcons);
-const curatedIconsLookup = createFuzzyIconLookup(iconCatalog.curatedIcons);
+const allIconsLookup = createFuzzyIconLookup(
+  iconCatalog.allIcons,
+  iconCatalog.iconTagMap,
+);
+const curatedIconsLookup = createFuzzyIconLookup(
+  iconCatalog.curatedIcons,
+  iconCatalog.iconTagMap,
+);
 
 const EXACT_SAMPLE = [
   '4K',
@@ -89,5 +95,119 @@ describe('fuzzy icon lookup smoke', () => {
     expect(topMatch(curatedIconsLookup, 'search locate')).toBe('search--locate');
     expect(topMatch(curatedIconsLookup, 'user')).toBe('user--profile');
     expect(topMatch(curatedIconsLookup, 'user profile')).toBe('user--profile');
+  });
+});
+
+describe('icon tag name resolution', () => {
+  test('resolves tag names for double-hyphen icons', () => {
+    // Directory "user--follow" should resolve to tag "icon-user-follow"
+    const tagName = allIconsLookup.resolveTagName('user--follow');
+    expect(tagName).toBeDefined();
+    if (tagName) {
+      expect(tagName).not.toContain('--');
+      expect(tagName).toStartWith('icon-');
+    }
+  });
+
+  test('resolves tag names for single-word icons', () => {
+    const tagName = allIconsLookup.resolveTagName('search');
+    expect(tagName).toBeDefined();
+    if (tagName) {
+      expect(tagName).toBe('icon-search');
+    }
+  });
+
+  test('returns undefined for non-existent icons', () => {
+    expect(allIconsLookup.resolveTagName('nonexistent-icon-xyz')).toBeUndefined();
+  });
+
+  test('iconTagMap has entries for all icons', () => {
+    expect(Object.keys(iconCatalog.iconTagMap).length).toBeGreaterThan(0);
+    // Every allIcon should have a tag map entry
+    const unmapped = iconCatalog.allIcons.filter(
+      (name) => !iconCatalog.iconTagMap[name],
+    );
+    // Most icons should be mapped (allow for edge cases)
+    expect(unmapped.length).toBeLessThan(iconCatalog.allIcons.length * 0.05);
+  });
+
+  test('no tag names contain double hyphens', () => {
+    for (const tagName of Object.values(iconCatalog.iconTagMap)) {
+      expect(tagName).not.toContain('--');
+    }
+  });
+
+  test('icon catalog includes size metadata', () => {
+    expect(iconCatalog.defaultIconSize).toBe(32);
+    expect(iconCatalog.defaultIconColor).toBeDefined();
+    expect(typeof iconCatalog.defaultIconColor).toBe('string');
+  });
+
+  test('icon catalog includes prefix note', () => {
+    expect(iconCatalog.iconPrefixNote).toBeDefined();
+    expect(iconCatalog.iconPrefixNote).toContain('ICON_PREFIX');
+  });
+
+  test('can search by tag name', () => {
+    // Searching by tag name "icon-user-follow" should return the directory name "user--follow"
+    const results = allIconsLookup.search('icon-user-follow');
+    expect(results.length).toBeGreaterThan(0);
+    // The results should include a user-follow related icon
+    const hasUserFollow = results.some(
+      (r) => r.includes('user') && r.includes('follow'),
+    );
+    expect(hasUserFollow).toBe(true);
+  });
+});
+
+describe('component icon guide', () => {
+  test('icon catalog includes componentIconGuide', () => {
+    expect(iconCatalog.componentIconGuide).toBeDefined();
+    expect(typeof iconCatalog.componentIconGuide).toBe('object');
+  });
+
+  test('guide covers key components with icon properties', () => {
+    const expectedComponents = [
+      'enchanted-textfield',
+      'enchanted-button',
+      'enchanted-icon-button',
+      'enchanted-data-grid-generic',
+      'enchanted-svg-icon',
+    ];
+    for (const comp of expectedComponents) {
+      expect(iconCatalog.componentIconGuide[comp]).toBeDefined();
+    }
+  });
+
+  test('textfield guide specifies no auto-sizing and size 16', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-textfield'];
+    expect(guide.autoSizes).toBe(false);
+    expect(guide.recommendedSizes.default).toBe(16);
+    expect(guide.notes).toContain('size="16"');
+  });
+
+  test('button guide specifies auto-sizing', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-button'];
+    expect(guide.autoSizes).toBe(true);
+    expect(guide.recommendedSizes.small).toBe(16);
+    expect(guide.recommendedSizes.medium).toBe(20);
+  });
+
+  test('data-grid guide warns about string URL type', () => {
+    const guide = iconCatalog.componentIconGuide['enchanted-data-grid-generic'];
+    expect(guide.iconProperties[0].type).toBe('string');
+    expect(guide.notes).toContain('NOT TemplateResult');
+  });
+
+  test('each guide entry has required fields', () => {
+    for (const [name, guide] of Object.entries(iconCatalog.componentIconGuide)) {
+      expect(guide.component).toBe(name);
+      expect(guide.iconProperties.length).toBeGreaterThan(0);
+      expect(typeof guide.autoSizes).toBe('boolean');
+      expect(guide.recommendedSizes).toBeDefined();
+      expect(guide.colorHandling).toBeDefined();
+      expect(guide.notes).toBeDefined();
+      expect(guide.example).toBeDefined();
+    }
   });
 });

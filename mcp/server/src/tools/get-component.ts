@@ -4,11 +4,13 @@
  * Returns full metadata for a single component identified by name,
  * using fuzzy matching to tolerate typos.  Optionally includes
  * formatted usage examples with import statements and enum hints.
+ * When the component has icon-related properties, includes contextual
+ * icon usage guidance with correct sizing and color patterns.
  */
 
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { MetadataOutput, ComponentMeta } from '../types';
+import type { MetadataOutput, ComponentMeta, IconCatalogOutput } from '../types';
 import { PACKAGE_IMPORT_PATH } from '../constants';
 import { createFuzzyComponentLookup } from '../utils/fuzzy-component-lookup';
 
@@ -65,10 +67,15 @@ function buildUsageSection(component: ComponentMeta, variant: string): string | 
 /**
  * Register the `get_component` tool on the given MCP server.
  *
- * @param server   - MCP server instance.
- * @param metadata - Loaded component metadata catalog.
+ * @param server      - MCP server instance.
+ * @param metadata    - Loaded component metadata catalog.
+ * @param iconCatalog - Loaded icon catalog (optional, for icon usage context).
  */
-export function registerGetComponent(server: McpServer, metadata: MetadataOutput): void {
+export function registerGetComponent(
+  server: McpServer,
+  metadata: MetadataOutput,
+  iconCatalog?: IconCatalogOutput,
+): void {
   const lookup = createFuzzyComponentLookup(metadata.components);
 
   server.registerTool(
@@ -134,6 +141,27 @@ export function registerGetComponent(server: McpServer, metadata: MetadataOutput
         const usage = buildUsageSection(component, selectedVariant);
         if (usage) {
           parts.push({ type: 'text' as const, text: usage });
+        }
+      }
+
+      // Append icon usage context if the component has an icon guide entry
+      if (iconCatalog?.componentIconGuide) {
+        const guide = iconCatalog.componentIconGuide[component.name];
+        if (guide) {
+          parts.push({
+            type: 'text' as const,
+            text: JSON.stringify(
+              {
+                iconUsageContext: {
+                  ...guide,
+                  defaultIconSize: iconCatalog.defaultIconSize,
+                  defaultIconColor: iconCatalog.defaultIconColor,
+                },
+              },
+              null,
+              2,
+            ),
+          });
         }
       }
 
